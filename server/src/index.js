@@ -55,14 +55,15 @@ async function bootstrap() {
 
   // ---- The APP lives under /app (same origin as the API) ----
   app.use('/app', express.static(WEB_DIR, { index: 'index.html', extensions: ['html'] }));
-  // SPA fallback for the app (hash router): /app and /app/* -> app shell.
-  app.get(['/app', '/app/*'], (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
+  // SPA fallback for the app (hash router): any /app or /app/* that isn't a static
+  // file returns the app shell. Using app.use (not a '*' pattern) is version-proof.
+  app.use('/app', (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
 
   // ---- The LANDING site lives at the root ----
   app.use(express.static(LANDING_DIR, { index: 'index.html', extensions: ['html'] }));
   // Anything else (non-API, non-app) serves the landing page.
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/app')) return next();
+  app.use((req, res, next) => {
+    if (req.method !== 'GET') return next();
     res.sendFile(path.join(LANDING_DIR, 'index.html'));
   });
 
