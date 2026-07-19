@@ -247,6 +247,8 @@ h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 800; lett
 .login__card { width: 100%; max-width: 380px; }
 .login__card-mobilebrand { display: none; margin-bottom: 18px; color: var(--gold); }
 @media (max-width: 900px) { .login__card-mobilebrand { display: block; } }
+.login__back { position: absolute; top: 16px; left: 18px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--slatey); font-size: 13px; font-weight: 600; background: var(--card); transition: background .15s, border-color .15s, color .15s; }
+.login__back:hover { color: var(--ink); border-color: var(--gold); }
 .provider-big {
   display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
   background: var(--card); border: 1px solid var(--line-2); color: var(--text);

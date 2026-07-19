@@ -75,5 +75,8 @@ export default function loginView() {
   const themeBtn = el('button', { class: 'iconbtn', style: 'position:absolute;top:16px;right:16px;z-index:5', html: icon(currentTheme() === 'dark' ? 'sun' : 'moon'),
     onclick: (e) => { const t = toggleTheme(); e.currentTarget.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); } });
 
-  return el('div', { class: 'login', style: 'position:relative' }, [themeBtn, el('div', { class: 'login__panel' }, card), hero]);
+  // Back to the public landing site (served at "/"; absolute path ignores the /app base).
+  const backLink = el('a', { href: '/', class: 'login__back', title: 'Back to home', html: icon('back', 15) + '<span>Home</span>' });
+
+  return el('div', { class: 'login', style: 'position:relative' }, [backLink, themeBtn, el('div', { class: 'login__panel' }, card), hero]);
 }
