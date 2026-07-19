@@ -28,7 +28,7 @@ export function renderShell(content) {
 
   const rail = el('aside', { class: 'rail', id: 'rail' }, [
     el('div', { class: 'rail__brand' }, [
-      el('span', { class: 'dashmark', style: 'width:34px;height:34px;color:var(--gold)' }, el('img', { src: '/assets/logo.webp', alt: '' })),
+      el('span', { class: 'dashmark', style: 'width:34px;height:34px;color:var(--gold)' }, el('img', { src: 'assets/logo.webp', alt: '' })),
       el('div', {}, [el('b', { text: 'Saphron Sua' }), orgName]),
     ]),
     el('nav', { class: 'rail__nav' },

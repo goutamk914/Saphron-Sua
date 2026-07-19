@@ -15,8 +15,9 @@ import { errorHandler } from './middleware/error.js';
 import './models/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// The vanilla frontend lives at <repo>/web and is served by this same server.
-const WEB_DIR = path.join(__dirname, '..', '..', 'web');
+// The marketing/landing site is served at "/"; the app is served at "/app".
+const WEB_DIR = path.join(__dirname, '..', '..', 'web');      // the app (served at /app)
+const LANDING_DIR = path.join(__dirname, '..', '..', 'landing'); // the launch site (served at /)
 
 async function bootstrap() {
   initFirebase();
@@ -52,19 +53,25 @@ async function bootstrap() {
   // 404 for unknown API routes (before static so /api never falls through to HTML).
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
-  // ---- Serve the static frontend (same origin as the API) ----
-  app.use(express.static(WEB_DIR, { index: 'index.html', extensions: ['html'] }));
-  // SPA fallback: any non-API GET returns the app shell so the hash router works.
+  // ---- The APP lives under /app (same origin as the API) ----
+  app.use('/app', express.static(WEB_DIR, { index: 'index.html', extensions: ['html'] }));
+  // SPA fallback for the app (hash router): /app and /app/* -> app shell.
+  app.get(['/app', '/app/*'], (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
+
+  // ---- The LANDING site lives at the root ----
+  app.use(express.static(LANDING_DIR, { index: 'index.html', extensions: ['html'] }));
+  // Anything else (non-API, non-app) serves the landing page.
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api')) return next();
-    res.sendFile(path.join(WEB_DIR, 'index.html'));
+    if (req.path.startsWith('/api') || req.path.startsWith('/app')) return next();
+    res.sendFile(path.join(LANDING_DIR, 'index.html'));
   });
 
   app.use(errorHandler);
 
   app.listen(env.port, () => {
     console.log(`[server] Saphron Sua running on http://localhost:${env.port} (demoMode=${env.demoMode})`);
-    console.log(`[server] Frontend served from ${WEB_DIR}`);
+    console.log(`[server] Landing at "/"  (${LANDING_DIR})`);
+    console.log(`[server] App at "/app"   (${WEB_DIR})`);
   });
 }
 

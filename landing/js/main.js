@@ -2,7 +2,7 @@
 
 /* 1) "Sign in" -> your live app. Change to your Render URL, or
    http://localhost:5050 while testing locally. */
-const APP_URL = 'https://saphron-sua.onrender.com';
+const APP_URL = '/app';
 document.querySelectorAll('.js-signin').forEach((a) => { a.href = APP_URL; });
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;

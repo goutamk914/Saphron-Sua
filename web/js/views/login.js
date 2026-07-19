@@ -23,7 +23,7 @@ export default function loginView() {
 
   const hero = el('div', { class: 'login__hero' }, [
     el('div', { class: 'hero-brand' }, [
-      el('span', { class: 'dashmark', style: 'width:30px;height:30px' }, el('img', { src: '/assets/logo.webp', alt: '' })),
+      el('span', { class: 'dashmark', style: 'width:30px;height:30px' }, el('img', { src: 'assets/logo.webp', alt: '' })),
       el('b', { text: 'Saphron Sua', style: 'font-size:17px' }),
     ]),
     el('div', { class: 'hero-body' }, [
@@ -62,7 +62,7 @@ export default function loginView() {
   ]);
 
   const card = el('div', { class: 'login__card' }, [
-    el('div', { class: 'login__card-mobilebrand' }, el('span', { class: 'dashmark', style: 'width:34px;height:34px' }, el('img', { src: '/assets/logo.webp', width: '34', alt: '' }))),
+    el('div', { class: 'login__card-mobilebrand' }, el('span', { class: 'dashmark', style: 'width:34px;height:34px' }, el('img', { src: 'assets/logo.webp', width: '34', alt: '' }))),
     el('h2', { class: 'display', style: 'font-size:32px', text: 'Sign in' }),
     el('p', { class: 'helper', style: 'margin:8px 0 22px', text: 'Welcome back to Saphron Sua.' }),
     providers,
