@@ -1,9 +1,12 @@
 import {
   auth, firebaseConfigured, makeProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signOut,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, reload,
 } from './firebase.js';
 import { api, setTokenGetter } from './api.js';
 import { CONFIG } from './config.js';
+import { on as onRealtime, connect as connectRealtime, disconnect as disconnectRealtime } from './realtime.js';
+
+const VERIFY_EMAIL_PREFIX = 'Please verify your email';
 
 const state = {
   loading: true,
@@ -11,6 +14,12 @@ const state = {
   demoEmail: localStorage.getItem('sua_demo_email') || null,
   profile: null,
   error: null,
+  // Signed in, but the school admin has not approved this self-signup yet.
+  pending: null,
+  // The server refused an unverified email; the login view offers "I've verified" / "Resend".
+  needsVerification: false,
+  // One-off info line for the login view (e.g. "verification email sent").
+  notice: null,
 };
 const subs = new Set();
 const emit = () => subs.forEach((fn) => fn(state));
@@ -27,11 +36,15 @@ async function loadProfile() {
   if (!state.demoEmail && !state.fbUser) { state.profile = null; state.loading = false; emit(); return; }
   try {
     state.error = null;
+    state.needsVerification = false;
     const { user } = await api.get('/auth/me');
-    state.profile = user;
+    state.pending = user?.pendingApproval ? { email: user.email, displayName: user.displayName } : null;
+    state.profile = state.pending ? null : user;
   } catch (e) {
     state.error = e.message;
+    state.needsVerification = String(e.message || '').startsWith(VERIFY_EMAIL_PREFIX);
     state.profile = null;
+    state.pending = null;
   } finally {
     state.loading = false;
     emit();
@@ -62,6 +75,7 @@ function friendly(err) {
   if (c === 'auth/invalid-credential' || c === 'auth/wrong-password') return 'Incorrect email or password.';
   if (c === 'auth/email-already-in-use') return 'That email already has an account — sign in instead.';
   if (c === 'auth/weak-password') return 'Password must be at least 6 characters.';
+  if (c === 'auth/too-many-requests') return 'Too many attempts. Please wait a few minutes and try again.';
   return err?.message || 'Sign-in failed.';
 }
 
@@ -86,8 +100,32 @@ export async function loginWithEmail(email, password) {
   catch (e) { throw new Error(friendly(e)); }
 }
 export async function signUpWithEmail(email, password) {
-  try { const r = await createUserWithEmailAndPassword(auth, email, password); enforceDomain(r.user); }
+  let r;
+  try { r = await createUserWithEmailAndPassword(auth, email, password); enforceDomain(r.user); }
   catch (e) { throw new Error(friendly(e)); }
+  try {
+    await sendEmailVerification(r.user);
+    state.notice = `We sent a verification link to ${r.user.email}. Open it, then come back and choose "I've verified my email".`;
+  } catch {
+    state.notice = "Your account was created, but we couldn't send the verification email. Use \"Resend verification email\" to try again.";
+  }
+  emit();
+}
+/** After the user clicks the emailed link: refresh the Firebase user + token, then retry the profile. */
+export async function recheckVerification() {
+  if (!auth?.currentUser) throw new Error('Please sign in again.');
+  await reload(auth.currentUser);
+  if (!auth.currentUser.emailVerified) throw new Error("We couldn't confirm your email yet. Open the link in the email we sent, then try again.");
+  await auth.currentUser.getIdToken(true);
+  state.notice = null;
+  await loadProfile();
+}
+export async function resendVerification() {
+  if (!auth?.currentUser) throw new Error('Please sign in again.');
+  try { await sendEmailVerification(auth.currentUser); }
+  catch (e) { throw new Error(friendly(e)); }
+  state.notice = `Verification email sent to ${auth.currentUser.email}.`;
+  emit();
 }
 export function loginDemo(email) {
   localStorage.setItem('sua_demo_email', email);
@@ -95,9 +133,16 @@ export function loginDemo(email) {
 }
 export async function logout() {
   localStorage.removeItem('sua_demo_email');
-  state.demoEmail = null; state.profile = null;
+  state.demoEmail = null; state.profile = null; state.pending = null; state.needsVerification = false; state.notice = null;
   if (firebaseConfigured) { try { await signOut(auth); } catch (e) { void e; } }
   emit();
 }
 export const refresh = loadProfile;
+
+// The server ends a socket whose token expired; reconnect so the auth callback sends a fresh token.
+onRealtime('auth:expired', () => {
+  if (!state.profile) return;
+  disconnectRealtime();
+  connectRealtime();
+});
 export { firebaseConfigured };

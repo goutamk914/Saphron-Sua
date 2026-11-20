@@ -1,5 +1,6 @@
-import { asyncHandler } from '../utils/asyncHandler.js';
+import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { env } from '../config/env.js';
+import { cleanDisplayName, cleanPhotoURL } from '../utils/profile.js';
 
 // GET /api/auth/me - returns the current provisioned user profile.
 export const getMe = asyncHandler(async (req, res) => {
@@ -11,13 +12,23 @@ export const getMe = asyncHandler(async (req, res) => {
   res.json({ user: req.user.toSafeJSON ? req.user.toSafeJSON() : req.user });
 });
 
+const PROFILE_FIELDS = { displayName: cleanDisplayName, photoURL: cleanPhotoURL };
+
+/** Validated { displayName?, photoURL? } patch. Students may not change either (admins set them). */
+function parseProfilePatch(user, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Body must be an object.');
+  const keys = Object.keys(PROFILE_FIELDS).filter((k) => body[k] !== undefined);
+  if (keys.length && user.role === 'student') throw httpError(403, 'Students cannot change their name or photo. Ask your school.');
+  return Object.fromEntries(keys.map((k) => [k, PROFILE_FIELDS[k](body[k])]));
+}
+
 // PATCH /api/auth/me - limited self-service profile updates (never role).
 export const updateMe = asyncHandler(async (req, res) => {
-  const allowed = ['displayName', 'photoURL'];
-  for (const key of allowed) {
-    if (req.body[key] !== undefined) req.user[key] = req.body[key];
+  const patch = parseProfilePatch(req.user, req.body);
+  if (Object.keys(patch).length) {
+    req.user.set(patch);
+    await req.user.save();
   }
-  await req.user.save();
   res.json({ user: req.user.toSafeJSON() });
 });
 
@@ -30,5 +41,9 @@ export const getPublicConfig = (_req, res) => {
 export const getOrg = asyncHandler(async (_req, res) => {
   const School = (await import('../models/School.js')).default;
   const school = await School.findOne().lean();
-  res.json({ org: school ? { id: school._id, name: school.name, timezone: school.timezone } : null });
+  res.json({
+    org: school
+      ? { id: school._id, name: school.name, type: school.type, timezone: school.timezone, onboardingComplete: Boolean(school.onboardingComplete) }
+      : null,
+  });
 });

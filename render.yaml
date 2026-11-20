@@ -10,6 +10,8 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      # NODE_ENV=production turns on boot guards: the server exits if DEMO_MODE=true
+      # or FIELD_ENCRYPTION_KEY is missing/invalid. Keep DEMO_MODE "false".
       - key: NODE_ENV
         value: production
       - key: DEMO_MODE
@@ -20,6 +22,7 @@ services:
         sync: false
       - key: CLIENT_ORIGIN
         sync: false
+      # Required: 64 hex chars (see server/.env.example), never the all-zero placeholder.
       - key: FIELD_ENCRYPTION_KEY
         sync: false
       - key: FIREBASE_PROJECT_ID
@@ -27,4 +30,25 @@ services:
       - key: FIREBASE_CLIENT_EMAIL
         sync: false
       - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      # ---- Optional: email (safety alerts, notification emails) ----
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Public base URL used for links in emails, e.g. https://saphron-sua-api.onrender.com
+      - key: APP_URL
+        sync: false
+      # ---- Optional: web push (generate with `npx web-push generate-vapid-keys`) ----
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
         sync: false

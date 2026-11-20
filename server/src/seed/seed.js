@@ -25,6 +25,7 @@ import DocumentModel from '../models/Document.js';
 import Survey from '../models/Survey.js';
 import Reward, { Badge } from '../models/Reward.js';
 import Notification from '../models/Notification.js';
+import SafetyAlert from '../models/SafetyAlert.js';
 
 const OWNER_ADMIN = { email: 'gkanakadandi@gmail.com', displayName: 'Goutam Kanakadandi' };
 
@@ -46,7 +47,7 @@ async function run() {
       User.deleteMany({}), School.deleteMany({}), Classroom.deleteMany({}),
       Message.deleteMany({}), Conversation.deleteMany({}), Ticket.deleteMany({}),
       Event.deleteMany({}), DocumentModel.deleteMany({}), Survey.deleteMany({}),
-      Reward.deleteMany({}), Badge.deleteMany({}), Notification.deleteMany({}),
+      Reward.deleteMany({}), Badge.deleteMany({}), Notification.deleteMany({}), SafetyAlert.deleteMany({}),
     ]);
   }
 

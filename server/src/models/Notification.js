@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
-export const NOTIFICATION_TYPES = ['message', 'ticket', 'event', 'announcement', 'survey', 'reward', 'moderation', 'document'];
+export const NOTIFICATION_TYPES = ['message', 'group', 'ticket', 'event', 'announcement', 'survey', 'reward', 'moderation', 'document', 'safety', 'account'];
 
 const notificationSchema = new Schema(
   {

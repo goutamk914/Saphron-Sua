@@ -7,7 +7,18 @@
     <base href="/app/" />
     <title>Saphron Sua</title>
     <meta name="description" content="One place for your whole school community." />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="assets/favicon.png" />
+    <!-- Apply the saved theme before first paint (theme.js takes over once loaded). -->
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem('sua_theme');
+          var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        } catch (e) { /* storage unavailable */ }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,11 +26,16 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/styles.css" />
+    <link rel="stylesheet" href="css/glass.css" />
+    <link rel="stylesheet" href="css/wheel.css" />
+    <link rel="stylesheet" href="css/chat.css" />
+    <link rel="stylesheet" href="css/pages.css" />
   </head>
   <body>
-    <div id="app" aria-live="polite"></div>
-    <div id="toast-root"></div>
+    <div id="app"></div>
+    <div id="toast-root" aria-live="polite"></div>
     <div id="modal-root"></div>
+    <!-- Socket.IO client is loaded on demand by js/realtime.js (ESM build, UMD fallback). -->
     <script type="module" src="js/app.js"></script>
   </body>
 </html>

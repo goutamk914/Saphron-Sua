@@ -1,0 +1,7 @@
+<svg width="640" height="180" viewBox="0 0 640 180" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="g" x1="30" y1="14" x2="150" y2="150" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#FAC727"/><stop offset=".5" stop-color="#FF8A3D"/><stop offset="1" stop-color="#FF514F"/></linearGradient></defs>
+<g transform="translate(92,92) scale(1.9)" fill="url(#g)"><path d="M0 7 C6 -6 4 -20 6 -30 C7 -35 10 -37 9 -42 C6 -40 3 -39 0 -42 C-3 -39 -6 -40 -9 -42 C-10 -37 -7 -35 -6 -30 C-4 -20 -6 -6 0 7 Z"/><path d="M0 7 C6 -6 4 -20 6 -30 C7 -35 10 -37 9 -42 C6 -40 3 -39 0 -42 C-3 -39 -6 -40 -9 -42 C-10 -37 -7 -35 -6 -30 C-4 -20 -6 -6 0 7 Z" transform="rotate(48,0,7)"/><path d="M0 7 C6 -6 4 -20 6 -30 C7 -35 10 -37 9 -42 C6 -40 3 -39 0 -42 C-3 -39 -6 -40 -9 -42 C-10 -37 -7 -35 -6 -30 C-4 -20 -6 -6 0 7 Z" transform="rotate(-48,0,7)"/></g>
+<text x="196" y="80" font-family="'Work Sans','Segoe UI',Arial,sans-serif" font-weight="800" font-size="52" fill="#14171D">Saphron</text>
+<text x="196" y="132" font-family="'Work Sans','Segoe UI',Arial,sans-serif" font-weight="800" font-size="52" fill="#FF514F">Sua</text>
+</svg>

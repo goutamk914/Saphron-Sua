@@ -1,62 +1,88 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Saphron Sua — One calm home base for your school community</title>
-<meta name="description" content="Saphron Sua brings messaging, tickets, events, documents, surveys and rewards into one safe, simple place for families, teachers and admins. Built for K-5 school communities."/>
-<meta property="og:title" content="Saphron Sua — school communication, all in one place"/>
-<meta property="og:description" content="Messaging, tickets, events, documents, surveys and rewards for K-5 school communities. Teacher-moderated and family-friendly."/>
-<link rel="icon" href="assets/favicon.png"/>
-<link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&family=Open+Sans:wght@600;700;800&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="css/styles.css"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saphron Sua | One calm home base for your school community</title>
+<meta name="description" content="Saphron Sua brings real-time messaging, announcement channels, parent supervision, events, tickets and rewards into one safe place. Built for K-12 Title I schools, districts and counties.">
+<meta property="og:title" content="Saphron Sua: school communication, all in one place">
+<meta property="og:description" content="Real-time messaging, broadcast channels and parent supervision for K-12 Title I communities, with an automatic safety engine watching over every student message.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fffdf8">
+<script>
+  /* Set the theme before CSS paints so there is no light/dark flash. */
+  (function () {
+    var theme = null;
+    try { theme = localStorage.getItem('sua_theme'); } catch (e) { theme = null; }
+    if (theme !== 'dark' && theme !== 'light') {
+      theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
+<link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&family=Open+Sans:wght@600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 
-<!-- NAV -->
+<!-- NAV: floating liquid-glass island -->
 <header class="nav" id="nav">
-  <div class="wrap nav__in">
-    <a class="nav__brand" href="#top"><img src="assets/logo.webp" alt=""/> Saphron Sua</a>
-    <nav class="nav__links">
-      <a href="#features">Features</a>
-      <a href="#safety">Safety</a>
-      <a href="#how">How it works</a>
-      <a href="#roles">Who it's for</a>
-    </nav>
-    <div class="nav__cta">
-      <a class="btn btn--grad js-signin" href="#">Sign in</a>
+  <a class="nav__brand glass" href="#top"><img src="assets/logo.webp" alt="" width="26" height="26"><span class="nav__brand-text">Saphron Sua</span></a>
+
+  <div class="island glass" id="island">
+    <button class="island__toggle" type="button" aria-expanded="false" aria-controls="island-panel">
+      <span class="island__burger" aria-hidden="true"></span><span>Menu</span>
+    </button>
+    <div class="island__panel" id="island-panel">
+      <nav class="island__links" aria-label="Primary">
+        <span class="island__lens" aria-hidden="true"></span>
+        <a href="#features">Features</a>
+        <a href="#roles">Who it's for</a>
+        <a href="#safety">Safety</a>
+        <a href="#how">How it works</a>
+        <a class="island__signin js-signin" href="#">Sign in</a>
+      </nav>
     </div>
+  </div>
+
+  <div class="nav__right">
+    <button class="theme-toggle glass" id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">
+      <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <a class="nav__cta js-signin" href="#">Sign in</a>
   </div>
 </header>
 
 <main id="top">
 <!-- HERO -->
-<section class="hero">
+<section class="hero" id="hero">
   <div class="wrap hero__grid">
     <div class="reveal">
       <span class="eyebrow">A Saphron Initiative product</span>
       <h1 class="display">One calm home base for your <span class="g">whole school.</span></h1>
-      <p class="hero__sub">Messaging, tickets, events, documents, surveys and rewards — together in one safe place, instead of a dozen scattered forms, emails and calendars.</p>
+      <p class="hero__sub">Real-time messaging, announcement channels, events, tickets and rewards in one safe place, instead of a dozen scattered emails, forms and group texts.</p>
       <div class="hero__cta">
         <a class="btn btn--grad btn--lg js-signin" href="#">Get started</a>
         <a class="btn btn--ghost btn--lg" href="#features">See how it works</a>
       </div>
-      <p class="hero__note">Teacher-moderated messaging · role-based access · built for K-5 families.</p>
+      <p class="hero__note">Built for K-12 Title I schools and districts · automatic safety alerts · parents stay in the loop.</p>
     </div>
     <div class="reveal">
       <div class="frame">
         <div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i><span class="frame__url">app.saphronsua.org</span></div>
-        <img src="assets/shots/shot-dashboard.png" alt="Saphron Sua dashboard"/>
+        <img src="assets/shots/shot-dashboard.png" alt="Saphron Sua dashboard">
       </div>
     </div>
   </div>
   <div class="wrap"><div class="stats reveal">
     <div class="stat"><b>6-in-1</b><span>tools unified in one app</span></div>
     <div class="stat"><b>4</b><span>roles: admin, teacher, parent, student</span></div>
-    <div class="stat"><b>100%</b><span>student messages teacher-reviewed</span></div>
-    <div class="stat"><b>0</b><span>student-to-student DMs — by design</span></div>
+    <div class="stat"><b>Day 1</b><span>every student has a chat with their teacher waiting</span></div>
+    <div class="stat"><b>5</b><span>risk areas the safety engine watches for</span></div>
   </div></div>
 </section>
 
@@ -66,60 +92,60 @@
     <div class="sec-head reveal">
       <span class="eyebrow">Everything in one place</span>
       <h2>Replace the scattered mess with one simple system.</h2>
-      <p>Families shouldn't need five logins to stay involved. Saphron Sua brings the essentials together with a calm, friendly interface.</p>
+      <p>Families shouldn't need five logins to stay involved. Saphron Sua puts the essentials in one calm, friendly app that works just as well for a kindergartner's family as for a high school senior.</p>
     </div>
 
     <div class="feature reveal">
       <div>
         <span class="tag">Messaging</span>
-        <h3>Conversations that feel modern — and stay safe.</h3>
-        <p>Parents message teachers and admins directly. Teachers broadcast to their class. Students can only message their teacher, and every message is reviewed first.</p>
-        <ul><li>Parent ↔ teacher and parent ↔ admin direct messages</li><li>Teacher → class announcements</li><li>Clean, chat-style threads</li></ul>
+        <h3>Real conversations, in real time.</h3>
+        <p>Messages land the moment they're sent, with typing indicators so nobody is left wondering. Students talk with classmates and teachers, anyone can spin up a group for a project or club, and every student starts the year with a ready-made chat to their teacher.</p>
+        <ul><li>Student ↔ student and student ↔ teacher chats</li><li>Group chats that students and teachers can both create</li><li>Typing indicators and instant delivery</li></ul>
       </div>
-      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-messaging.png" alt="Messaging"/></div></div>
+      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-messaging.png" alt="Messaging"></div></div>
     </div>
 
     <div class="feature reveal">
       <div>
-        <span class="tag">Safety first</span>
-        <h3>Every student message is reviewed before it's delivered.</h3>
-        <p>An automatic filter flags concerning language, and a teacher approves or rejects each message in a simple queue. Nothing reaches a recipient until a human says so.</p>
-        <ul><li>Auto-screening for profanity, bullying and personal info</li><li>Teacher review queue</li><li>Parents can review their own child's activity</li></ul>
+        <span class="tag">Safety engine</span>
+        <h3>A quiet second set of eyes on every student message.</h3>
+        <p>Nothing waits in a queue. Sua's safety engine reads student messages as they're sent, checks concerning keywords in context, and alerts teachers the moment a conversation needs a grown-up.</p>
+        <ul><li>Watches for self-harm, bullying, threats, personal info and grooming</li><li>Teachers alerted right away, no approval bottleneck</li><li>Parents can supervise from their own account</li></ul>
       </div>
-      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-moderation.png" alt="Moderation queue"/></div></div>
+      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-moderation.png" alt="Teacher safety review screen"></div></div>
     </div>
 
     <div class="feature reveal">
       <div>
-        <span class="tag">Events &amp; tickets</span>
-        <h3>Never miss a field trip — or a fix.</h3>
-        <p>A shared calendar with one-tap RSVPs keeps families in the loop, while a built-in ticketing system routes IT, facilities and general requests to the right people.</p>
-        <ul><li>Monthly calendar with RSVP</li><li>Submit &amp; track tickets end-to-end</li><li>Admin assignment, priority and history</li></ul>
+        <span class="tag">Channels &amp; events</span>
+        <h3>Announcements people read. Events people show up to.</h3>
+        <p>Admins open broadcast channels and decide exactly who can post, so the school-wide feed stays clear and the PTA has a channel of its own for parents. Events sit on a shared calendar with one-tap RSVPs, and tickets route IT and facilities requests to the right person.</p>
+        <ul><li>Broadcast channels with admin-chosen posters</li><li>A PTA channel just for parents</li><li>Calendar with RSVP, plus end-to-end ticketing</li></ul>
       </div>
-      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-events.png" alt="Events calendar"/></div></div>
+      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-events.png" alt="Events calendar"></div></div>
     </div>
 
     <div class="feature reveal">
       <div>
         <span class="tag">Rewards</span>
         <h3>Celebrate the good stuff.</h3>
-        <p>Teachers award badges for kindness, effort and progress. Students see their achievements in a bright, encouraging board that makes school feel rewarding.</p>
+        <p>Teachers award badges for kindness, effort and progress. Students see their wins on a bright, encouraging board, and families get a notification when there's something to be proud of.</p>
         <ul><li>Visual badges &amp; star points</li><li>Teacher-awarded, parent-visible</li><li>Documents &amp; surveys built in too</li></ul>
       </div>
-      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-rewards.png" alt="Rewards"/></div></div>
+      <div class="feature__media"><div class="frame"><div class="frame__bar"><i class="frame__dot"></i><i class="frame__dot"></i><i class="frame__dot"></i></div><img src="assets/shots/shot-rewards.png" alt="Rewards"></div></div>
     </div>
   </div>
 </section>
 
 <!-- ROLES -->
-<section id="roles" style="background:var(--bg-2);border-block:1px solid var(--line);">
+<section id="roles" class="band">
   <div class="wrap">
     <div class="sec-head reveal"><span class="eyebrow">Built for everyone</span><h2>One app, four tailored experiences.</h2></div>
     <div class="roles">
-      <div class="role reveal"><div class="role__ic">◆</div><h4>Admins</h4><p>Analytics, user management, school-wide announcements, ticketing and surveys.</p></div>
-      <div class="role reveal"><div class="role__ic">✎</div><h4>Teachers</h4><p>Broadcast to class, moderate student messages, run events, award badges.</p></div>
-      <div class="role reveal"><div class="role__ic">♥</div><h4>Parents</h4><p>Message staff, sign permission slips, RSVP, submit tickets, follow their child.</p></div>
-      <div class="role reveal"><div class="role__ic">★</div><h4>Students</h4><p>A calm, big-and-friendly space to reach their teacher and see their rewards.</p></div>
+      <div class="role reveal"><div class="role__ic">◆</div><h4>Admins</h4><p>Set up the whole school or county in one pass, run channels, choose who can post and lock settings where it matters.</p></div>
+      <div class="role reveal"><div class="role__ic">✎</div><h4>Teachers</h4><p>A chat with every student from day one, groups on demand, instant safety alerts, events and badges.</p></div>
+      <div class="role reveal"><div class="role__ic">♥</div><h4>Parents</h4><p>Your own account to supervise your child's messages and activity, plus the PTA channel, RSVPs and tickets.</p></div>
+      <div class="role reveal"><div class="role__ic">★</div><h4>Students</h4><p>Chat with classmates and teachers, join group projects and collect rewards, with a safety net they never have to think about.</p></div>
     </div>
   </div>
 </section>
@@ -130,15 +156,15 @@
     <div class="safety reveal">
       <div class="safety__grid">
         <div>
-          <span class="eyebrow" style="color:var(--gold)">Safe by design</span>
-          <h2 class="display">Made for young students, from the ground up.</h2>
-          <p>Saphron Sua is built for K-5, so child safety isn't an afterthought — it shapes every decision, from who can message whom to how data is protected.</p>
+          <span class="eyebrow eyebrow--solid">Safe by design</span>
+          <h2 class="display">Room to talk, with grown-ups in the loop.</h2>
+          <p>Saphron Sua is built for K-12 Title I communities, where the school app is often a family's main line to the classroom. Students get real conversations. Teachers and parents get the visibility to step in when it counts.</p>
         </div>
         <div class="safety__list">
-          <div class="safety__item"><i>✓</i><div><b>No student-to-student messaging</b><span>Students reach teachers only. No social feed.</span></div></div>
-          <div class="safety__item"><i>✓</i><div><b>Human review before delivery</b><span>Every student message is approved by a teacher.</span></div></div>
-          <div class="safety__item"><i>✓</i><div><b>Role-based access, enforced server-side</b><span>People only ever see what they should.</span></div></div>
-          <div class="safety__item"><i>✓</i><div><b>Encryption &amp; privacy-aware</b><span>Designed with COPPA / FERPA-type care in mind.</span></div></div>
+          <div class="safety__item"><i>✓</i><div><b>A safety engine on every student message</b><span>Concerning keywords are read in context, and teachers hear about it right away.</span></div></div>
+          <div class="safety__item"><i>✓</i><div><b>Parents supervise from their own account</b><span>See your child's messages and activity without ever logging in as them.</span></div></div>
+          <div class="safety__item"><i>✓</i><div><b>Settings locks for admins and parents</b><span>Pin messaging and notification settings in place, Workspace-policy style.</span></div></div>
+          <div class="safety__item"><i>✓</i><div><b>Role-based access, enforced server-side</b><span>Designed with COPPA / FERPA-type care in mind.</span></div></div>
         </div>
       </div>
     </div>
@@ -146,13 +172,13 @@
 </section>
 
 <!-- HOW -->
-<section id="how" style="background:var(--bg-2);border-block:1px solid var(--line);">
+<section id="how" class="band">
   <div class="wrap">
     <div class="sec-head reveal"><span class="eyebrow">Up and running fast</span><h2>How it works.</h2></div>
     <div class="steps">
-      <div class="step reveal"><h4>Set up your school</h4><p>An administrator creates the organization and invites staff and families.</p></div>
-      <div class="step reveal"><h4>Everyone signs in</h4><p>Secure Google or Microsoft sign-in — no new password to remember.</p></div>
-      <div class="step reveal"><h4>Bring it together</h4><p>Messages, events, documents and rewards live in one calm home base.</p></div>
+      <div class="step reveal"><h4>Run the setup wizard</h4><p>A school or county admin creates the organization, imports roster emails and assigns roles in one pass.</p></div>
+      <div class="step reveal"><h4>Everyone signs in</h4><p>Secure Google or Microsoft sign-in, no new password to remember. Each student's teacher chat is already waiting.</p></div>
+      <div class="step reveal"><h4>Bring it together</h4><p>Messages, channels, events and rewards in one calm home base, with iOS-style notifications everyone can tune.</p></div>
     </div>
   </div>
 </section>
@@ -162,7 +188,7 @@
   <div class="wrap">
     <div class="cta reveal">
       <h2 class="display">Bring your school together.</h2>
-      <p>Join the Saphron Initiative's mission to make education more accessible — one calm, connected community at a time.</p>
+      <p>Join the Saphron Initiative's mission to make education more accessible, starting with the Title I schools, districts and counties that serve the most students.</p>
       <a class="btn btn--dark btn--lg js-signin" href="#">Sign in to Saphron Sua</a>
     </div>
   </div>
@@ -173,14 +199,14 @@
 <footer class="footer">
   <div class="wrap footer__grid">
     <div>
-      <div class="footer__brand"><img src="assets/logo.webp" alt=""/> Saphron Sua</div>
+      <div class="footer__brand"><img src="assets/logo.webp" alt="" width="26" height="26"> Saphron Sua</div>
       <small>A product of the Saphron Initiative · Education for all.</small>
     </div>
-    <div style="display:flex;gap:22px;flex-wrap:wrap;">
-      <a href="#features">Features</a><a href="#safety">Safety</a><a href="#how">How it works</a>
+    <nav class="footer__links" aria-label="Footer">
+      <a href="#features">Features</a><a href="#roles">Who it's for</a><a href="#safety">Safety</a><a href="#how">How it works</a>
       <a class="js-signin" href="#">Sign in</a>
       <a href="https://www.saphron.org" target="_blank" rel="noopener">saphron.org</a>
-    </div>
+    </nav>
   </div>
 </footer>
 

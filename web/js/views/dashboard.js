@@ -1,6 +1,5 @@
 import { el, icon, spinner, empty } from '../ui.js';
 import { api } from '../api.js';
-import { navigate } from '../router.js';
 
 const stat = (ic, tone, value, label, hint) => el('div', { class: 'card stat' }, [
   el('div', { class: 'stat__ico ' + (tone || ''), html: icon(ic, 22) }),
@@ -46,7 +45,7 @@ export default function dashboardView({ profile }) {
     if (d.role === 'admin') {
       stats = [
         stat('ticket', '', d.tickets?.open, 'Open tickets', (d.tickets?.inProgress || 0) + ' in progress'),
-        stat('shield', 'coral', d.pendingModeration, 'Messages to review'),
+        stat('shield', 'coral', d.openSafetyAlerts ?? d.pendingModeration, 'Open safety alerts'),
         stat('users', 'grape', d.totalUsers, 'Active users'),
         stat('chat', 'blue', d.unreadMessages, 'Unread messages'),
       ];
@@ -54,18 +53,18 @@ export default function dashboardView({ profile }) {
         action('/tickets', 'ticket', 'Ticketing dashboard', 'Assign, prioritize, resolve'),
         action('/users', 'users', 'User management', 'Roles & permissions'),
         action('/surveys', 'clipboard', 'Survey builder', 'Create & analyze feedback'),
-        action('/messages', 'megaphone', 'Announcements', 'Message the community'),
+        action('/announcements', 'megaphone', 'Announcements', 'Post to the community'),
       ];
     } else if (d.role === 'teacher') {
       stats = [
-        stat('shield', 'coral', d.pendingModeration, 'Student messages to review'),
+        stat('shield', 'coral', d.openSafetyAlerts ?? d.pendingModeration, 'Open safety alerts'),
         stat('chat', 'blue', d.unreadMessages, 'Unread messages'),
         stat('clipboard', '', d.mySurveys, 'My surveys'),
         stat('ticket', 'grape', d.myOpenTickets, 'My open tickets'),
       ];
       actions = [
-        action('/moderation', 'shield', 'Moderation queue', 'Approve student messages'),
-        action('/messages', 'megaphone', 'Broadcast to class', 'Send an announcement'),
+        action('/safety', 'shield', 'Safety alerts', 'Follow up on flagged messages'),
+        action('/announcements', 'megaphone', 'Post to your class', 'Class channel announcement'),
         action('/events', 'calendar', 'Create an event', 'Field trips, meetings'),
         action('/documents', 'folder', 'Upload a document', 'Slips, newsletters'),
         action('/rewards', 'award', 'Award a badge', 'Recognize good behavior'),
@@ -102,7 +101,7 @@ export default function dashboardView({ profile }) {
     root.replaceChildren(
       head,
       el('div', { class: 'grid grid--stats reveal d1', style: 'margin-bottom:16px' }, stats),
-      el('div', { style: 'display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start', class: 'reveal d2' }, [
+      el('div', { class: 'dash-split reveal d2' }, [
         el('div', { class: 'card' }, [
           el('h3', { style: 'font-size:16px;margin-bottom:12px', text: 'Quick actions' }),
           el('div', { class: 'grid grid--2' }, actions),
@@ -110,9 +109,6 @@ export default function dashboardView({ profile }) {
         eventsCard(d.upcomingEvents),
       ]),
     );
-    // responsive: collapse two-col on small screens
-    const two = root.querySelector('[style*="grid-template-columns:1.6fr"]');
-    if (two && window.matchMedia('(max-width: 860px)').matches) two.style.gridTemplateColumns = '1fr';
   }).catch((e) => root.replaceChildren(el('div', { class: 'error-box', text: e.message })));
 
   return root;

@@ -17,6 +17,27 @@ const notificationPrefsSchema = new Schema(
   { _id: false }
 );
 
+// Parent-set controls on a child (see utils/settings.js).
+const controlsSchema = new Schema(
+  {
+    locked: { type: Schema.Types.Mixed, default: () => ({}) },
+    disabled: { type: [String], default: [] },
+  },
+  { _id: false, minimize: false }
+);
+
+const pushSubscriptionSchema = new Schema(
+  {
+    endpoint: { type: String, required: true },
+    keys: {
+      p256dh: { type: String, required: true },
+      auth: { type: String, required: true },
+    },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const userSchema = new Schema(
   {
     // Firebase UID (or a demo id in demo mode). Primary external identity.
@@ -45,15 +66,29 @@ const userSchema = new Schema(
     // Parental controls flag: parent has enabled review of this child's messages.
     parentalMonitoringEnabled: { type: Boolean, default: true },
 
+    // v2 settings: flat { "delivery.sound": false, ... } (validated in utils/settings.js).
+    settings: { type: Schema.Types.Mixed, default: () => ({}) },
+    parentControls: { type: controlsSchema, default: () => ({}) },
+    pushSubscriptions: { type: [pushSubscriptionSchema], default: [] },
+
     isActive: { type: Boolean, default: true },
+    // Self-signup accounts wait (inactive) until a school admin approves them.
+    pendingApproval: { type: Boolean, default: false, index: true },
+    // Set only on the very first account (the owner admin). The unique index makes
+    // first-user bootstrap atomic: two concurrent first sign-ins cannot both win.
+    bootstrapOwner: { type: Boolean, unique: true, sparse: true },
     lastLoginAt: { type: Date },
   },
-  { timestamps: true }
+  { timestamps: true, minimize: false }
 );
+
+userSchema.index({ guardians: 1 });
+userSchema.index({ children: 1 });
 
 userSchema.methods.toSafeJSON = function toSafeJSON() {
   const obj = this.toObject({ versionKey: false });
   delete obj.firebaseUid;
+  delete obj.pushSubscriptions;
   return obj;
 };
 

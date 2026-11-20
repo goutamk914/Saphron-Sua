@@ -2,6 +2,7 @@ import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import Reward, { Badge } from '../models/Reward.js';
 import User from '../models/User.js';
 import { notify, notifyMany } from '../utils/notify.js';
+import { optionalQueryId } from '../utils/validate.js';
 
 // GET /api/rewards/badges - badge catalog.
 export const listBadges = asyncHandler(async (_req, res) => {
@@ -16,7 +17,10 @@ export const listRewards = asyncHandler(async (req, res) => {
   let studentIds;
   if (me.role === 'student') studentIds = [me._id];
   else if (me.role === 'parent') studentIds = me.children || [];
-  else if (req.query.student) studentIds = [req.query.student];
+  else {
+    const student = optionalQueryId(req.query.student, 'student');
+    if (student) studentIds = [student];
+  }
 
   const filter = studentIds ? { student: { $in: studentIds } } : {};
   const rewards = await Reward.find(filter)

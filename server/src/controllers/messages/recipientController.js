@@ -1,0 +1,61 @@
+import User, { ROLES } from '../../models/User.js';
+import { asyncHandler, httpError } from '../../utils/asyncHandler.js';
+import { searchRegex } from '../../utils/validate.js';
+import { canDirectMessage, relationTo } from '../../utils/messagingPolicy.js';
+import { schoolForRequest } from '../../services/orgContext.js';
+import { disabledOf, POLICY_USER_FIELDS } from '../../services/messaging/access.js';
+import { teacherIdsForStudent } from '../../services/safetyService.js';
+
+const CANDIDATE_MAX = 1000;
+const RESULT_MAX = 200;
+const RELATION_ORDER = { child: 0, parent: 1, teacher: 2 };
+
+// Narrow the DB query to roles the viewer could possibly message; the policy
+// function below makes the exact decision.
+function reachableFilter(me) {
+  if (me.role === 'student') {
+    return { $or: [{ role: { $in: ['student', 'teacher', 'admin'] } }, { _id: { $in: me.guardians || [] } }, { children: me._id }] };
+  }
+  if (me.role === 'parent') {
+    return { $or: [{ role: { $in: ['teacher', 'admin'] } }, { _id: { $in: me.children || [] } }, { guardians: me._id }] };
+  }
+  return {};
+}
+
+function buildQuery(me, q, role) {
+  const and = [{ _id: { $ne: me._id } }, { isActive: true }, reachableFilter(me)];
+  if (me.school) and.push({ $or: [{ school: me.school }, { school: null }] });
+  if (role) and.push({ role });
+  const rx = searchRegex(q);
+  // Names only: searching by email would let anyone probe who has an account.
+  if (rx) and.push({ displayName: rx });
+  return { $and: and };
+}
+
+const byRelationThenName = (a, b) => (RELATION_ORDER[a.relation] ?? 9) - (RELATION_ORDER[b.relation] ?? 9)
+  || a.displayName.localeCompare(b.displayName);
+
+// GET /api/messages/recipients?q=&role=
+export const listRecipients = asyncHandler(async (req, res) => {
+  const me = req.user;
+  const { q, role } = req.query;
+  if (q !== undefined && typeof q !== 'string') throw httpError(400, 'q must be a single value.');
+  if (role !== undefined && typeof role !== 'string') throw httpError(400, 'Invalid role.');
+  if (role !== undefined && role !== '' && !ROLES.includes(role)) throw httpError(400, 'Invalid role.');
+  const school = await schoolForRequest(req);
+  const [candidates, teacherIds] = await Promise.all([
+    User.find(buildQuery(me, q, role || undefined)).select(POLICY_USER_FIELDS).sort({ displayName: 1 }).limit(CANDIDATE_MAX).lean(),
+    me.role === 'student' ? teacherIdsForStudent(me) : [],
+  ]);
+  const myDisabled = disabledOf(me, school);
+  const recipients = candidates
+    .filter((u) => canDirectMessage(me, u, { fromDisabled: myDisabled, toDisabled: disabledOf(u, school) }).allowed)
+    .map((u) => {
+      const relation = relationTo(me, u, { teacherIds });
+      const base = { _id: String(u._id), displayName: u.displayName, role: u.role, gradeLevel: u.gradeLevel || '', photoURL: u.photoURL || '' };
+      return relation ? { ...base, relation } : base;
+    })
+    .sort(byRelationThenName)
+    .slice(0, RESULT_MAX);
+  res.json({ recipients });
+});

@@ -2,7 +2,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
-import Document from '../models/Document.js';
+import Document, { DOC_TYPES } from '../models/Document.js';
+import { optionalQueryEnum } from '../utils/validate.js';
 import { hashValue } from '../utils/crypto.js';
 import { notify } from '../utils/notify.js';
 
@@ -12,7 +13,7 @@ const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
 // GET /api/documents - role-filtered listing.
 export const listDocuments = asyncHandler(async (req, res) => {
   const me = req.user;
-  const { docType } = req.query;
+  const docType = optionalQueryEnum(req.query.docType, 'docType', DOC_TYPES);
   const filter = { $or: [{ visibleToRoles: { $size: 0 } }, { visibleToRoles: me.role }] };
   if (docType) filter.docType = docType;
   const docs = await Document.find(filter)

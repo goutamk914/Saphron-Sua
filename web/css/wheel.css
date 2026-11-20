@@ -1,0 +1,248 @@
+/* ============================================================
+   Saphron Sua — navigation wheel (pairs with js/navWheel.js)
+   Frosted-glass half-dial hanging from the top-centre of the viewport.
+   Sizes come from JS as custom properties on .nw:
+     --nw-r            dial radius (dial is 2r wide, r tall)
+     --nw-ir           radius of the circle the items ride on
+     --nw-dock-w/h     resting dock size
+     --nw-closed-scale dial scale when collapsed into the dock
+   ============================================================ */
+
+.nw {
+  /* light glass (default) */
+  --nw-tint: linear-gradient(160deg, rgba(250, 199, 39, .28), rgba(255, 81, 79, .18));
+  --nw-base: rgba(255, 255, 255, .55);
+  --nw-ink: #14171d;
+  --nw-ink-soft: rgba(20, 23, 29, .66);
+  --nw-edge: rgba(255, 255, 255, .85);
+  --nw-rim: rgba(255, 255, 255, .55);
+  --nw-shadow: 0 22px 48px -18px rgba(122, 31, 16, .35), 0 6px 18px rgba(16, 18, 24, .10);
+  --nw-disc: rgba(255, 255, 255, .62);
+  --nw-disc-edge: rgba(255, 255, 255, .9);
+  --nw-tick: rgba(58, 28, 5, .28);
+  --nw-tick-major: rgba(58, 28, 5, .55);
+  --nw-track: rgba(58, 28, 5, .18);
+  --nw-pill: linear-gradient(135deg, #fabd2d, #ff5251);
+  --nw-pill-ink: #1a0d00;
+  --nw-pill-glow: rgba(255, 82, 81, .38);
+  --nw-focus: #c2185b;
+  --nw-sheen: radial-gradient(120% 90% at 28% 0%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 58%);
+  --nw-ease-out: cubic-bezier(.2, .9, .3, 1.08);
+
+  position: fixed;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 0;
+  z-index: 70;
+  pointer-events: none;
+  font-family: 'Work Sans', system-ui, -apple-system, sans-serif;
+  color: var(--nw-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-theme='dark'] .nw {
+  /* Saphron's darker orange: plum → burnt orange over dark glass */
+  --nw-tint: linear-gradient(160deg, rgba(61, 21, 42, .72), rgba(122, 29, 12, .62) 55%, rgba(255, 94, 0, .38));
+  --nw-base: rgba(12, 8, 6, .55);
+  --nw-ink: #ffffff;
+  --nw-ink-soft: rgba(255, 255, 255, .72);
+  --nw-edge: rgba(255, 190, 140, .38);
+  --nw-rim: rgba(255, 170, 120, .22);
+  --nw-shadow: 0 24px 54px -16px rgba(0, 0, 0, .7), 0 6px 18px rgba(0, 0, 0, .35);
+  --nw-disc: rgba(255, 255, 255, .10);
+  --nw-disc-edge: rgba(255, 200, 160, .28);
+  --nw-tick: rgba(255, 220, 190, .30);
+  --nw-tick-major: rgba(255, 220, 190, .65);
+  --nw-track: rgba(255, 220, 190, .16);
+  --nw-pill: linear-gradient(135deg, #ff9e33, #ff5e00);
+  --nw-pill-ink: #1a0800;
+  --nw-pill-glow: rgba(255, 94, 0, .45);
+  --nw-focus: #fac727;
+  --nw-sheen: radial-gradient(120% 90% at 28% 0%, rgba(255, 200, 160, .22), rgba(255, 200, 160, 0) 58%);
+}
+
+/* ---------- shared glass surface ---------- */
+.nw-dock,
+.nw-dial {
+  background-color: var(--nw-base);
+  background-image: var(--nw-tint);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 -1px 0 var(--nw-edge), inset 0 0 0 1px var(--nw-rim), var(--nw-shadow);
+}
+
+.nw-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--nw-sheen);
+  pointer-events: none;
+}
+
+/* ---------- resting dock (also the hub of the open wheel) ---------- */
+.nw-dock {
+  position: absolute;
+  top: 0;
+  left: calc(var(--nw-dock-w) / -2);
+  z-index: 2;
+  width: var(--nw-dock-w);
+  height: var(--nw-dock-h);
+  padding: 9px 22px 0;
+  border: 0;
+  /* half-ellipse: flat top edge, round bottom */
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 9px;
+  color: var(--nw-ink);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 50% 0;
+  transition: transform .32s var(--nw-ease-out), box-shadow .2s ease;
+}
+.nw-dock:hover { box-shadow: inset 0 -1px 0 var(--nw-edge), inset 0 0 0 1px var(--nw-rim), 0 0 0 4px var(--nw-pill-glow), var(--nw-shadow); }
+.nw-dock:focus-visible { outline: 3px solid var(--nw-focus); outline-offset: 2px; }
+.nw-dock__icowrap { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--nw-pill); color: var(--nw-pill-ink); flex: none; box-shadow: 0 3px 10px -2px var(--nw-pill-glow); }
+.nw-dock__ico { display: grid; place-items: center; }
+.nw-dock__ico svg { width: 17px; height: 17px; }
+.nw-dock__txt { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.1; padding-top: 1px; }
+.nw-dock__cap { font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--nw-ink-soft); }
+.nw-dock__lbl { font-family: 'Open Sans', 'Work Sans', system-ui, sans-serif; font-weight: 800; font-size: 14.5px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.nw-dock__dots { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; transition: opacity .2s ease; }
+.nw-dock__dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--nw-ink-soft); opacity: .55; }
+.nw-dock__dots i[hidden] { display: none; }
+.nw-dock__dots i.is-current { width: 14px; height: 4px; border-radius: 4px; background: var(--nw-pill); opacity: 1; }
+.nw-dock__dots i.has-badge { background: var(--coral, #ff514f); opacity: 1; }
+.is-open .nw-dock__dots { opacity: 0; }
+.nw.is-compact.is-open .nw-dock { transform: scale(.86); }
+
+/* ---------- badges ---------- */
+.nw-badge { position: absolute; top: -5px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--coral, #ff514f); color: #fff; font: 800 10px/17px 'Open Sans', 'Work Sans', sans-serif; text-align: center; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+html[data-theme='dark'] .nw-badge { box-shadow: 0 0 0 2px rgba(20, 8, 4, .9); }
+.nw-badge[hidden] { display: none; }
+
+/* ---------- open dial ---------- */
+.nw-dial {
+  position: absolute;
+  top: 0;
+  left: calc(var(--nw-r) * -1);
+  z-index: 1;
+  width: calc(var(--nw-r) * 2);
+  height: var(--nw-r);
+  border-radius: 0 0 var(--nw-r) var(--nw-r);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  transform-origin: 50% 0;
+  transform: scale(var(--nw-closed-scale));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform .36s var(--nw-ease-out), opacity .2s ease, visibility 0s linear .36s;
+}
+.is-open .nw-dial {
+  transform: scale(1);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform .42s var(--nw-ease-out), opacity .16s ease, visibility 0s;
+}
+.is-dragging .nw-dial { cursor: grabbing; }
+.nw-dial.is-scrubbing { cursor: ew-resize; }
+
+/* dashed track the items ride on — the brand's dashed-circle motif */
+.nw-dial::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: calc(var(--nw-ir) * 2);
+  height: calc(var(--nw-ir) * 2);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px dashed var(--nw-track);
+  pointer-events: none;
+}
+
+/* rim ticks, rotated by JS so they turn with the dial like a knurled knob */
+.nw-ticks { position: absolute; left: 50%; top: 0; width: calc(var(--nw-r) * 2); height: calc(var(--nw-r) * 2); pointer-events: none; opacity: .85; transition: opacity .2s ease; will-change: transform; }
+.nw-ticks svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.nw-tick { stroke: var(--nw-tick); stroke-width: 1.2; stroke-linecap: round; }
+.nw-tick--major { stroke: var(--nw-tick-major); stroke-width: 2; }
+.nw-dial.is-scrubbing .nw-ticks { opacity: 1; }
+
+/* the selection notch: a pointer on the rim + a soft halo behind the slot */
+.nw-notch { position: absolute; left: calc(50% - 9px); top: calc(var(--nw-r) - 8px); width: 18px; height: 5px; border-radius: 5px; background: var(--nw-pill); box-shadow: 0 0 10px var(--nw-pill-glow); pointer-events: none; }
+.nw-slot { position: absolute; left: calc(50% - 38px); top: calc(var(--nw-ir) - 38px); width: 76px; height: 76px; border-radius: 50%; background: radial-gradient(circle, var(--nw-pill-glow) 0%, rgba(255, 255, 255, 0) 70%); pointer-events: none; }
+
+/* ---------- items ---------- */
+.nw-item {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--nw-ink);
+  font: inherit;
+  cursor: pointer;
+  will-change: transform, opacity;
+  touch-action: none;
+}
+.nw-item:focus { outline: none; }
+.nw-item__disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--nw-disc);
+  box-shadow: inset 0 1px 0 var(--nw-disc-edge), inset 0 0 0 1px var(--nw-rim), 0 4px 12px -4px rgba(0, 0, 0, .25);
+  transition: color .15s ease, box-shadow .15s ease;
+}
+.nw-item__disc svg { position: relative; }
+.nw-item__fill { position: absolute; inset: 0; border-radius: 50%; background: var(--nw-pill); opacity: 0; }
+.nw-item:hover .nw-item__disc { box-shadow: inset 0 1px 0 var(--nw-disc-edge), inset 0 0 0 1.5px var(--nw-pill-glow), 0 6px 16px -4px var(--nw-pill-glow); }
+.nw-item.is-armed .nw-item__disc { color: var(--nw-pill-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 8px 22px -6px var(--nw-pill-glow); }
+.nw-item:focus-visible .nw-item__disc { outline: 3px solid var(--nw-focus); outline-offset: 3px; }
+.nw-item__badge { top: -3px; right: -5px; }
+
+.nw-item__lbl {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--nw-ink-soft);
+  pointer-events: none;
+  transition: background-color .15s ease, color .15s ease;
+}
+.nw-item.is-armed .nw-item__lbl {
+  padding: 3px 12px;
+  font-family: 'Open Sans', 'Work Sans', system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--nw-pill-ink);
+  background: var(--nw-pill);
+  box-shadow: 0 6px 16px -6px var(--nw-pill-glow);
+}
+.nw-item[aria-current='page']:not(.is-armed) .nw-item__lbl { color: var(--nw-ink); font-weight: 700; }
+
+/* ---------- reduced motion: instant, no spring ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .nw-dock, .nw-dial, .is-open .nw-dial, .nw-dock__dots, .nw-ticks, .nw-item__disc, .nw-item__lbl { transition: none; }
+}

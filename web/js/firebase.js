@@ -1,7 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
 import {
   getAuth, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signOut,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, reload,
   GoogleAuthProvider, OAuthProvider,
 } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
 import { CONFIG } from './config.js';
@@ -20,5 +20,5 @@ export function makeProvider(key) {
 
 export {
   onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signOut,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, reload,
 };

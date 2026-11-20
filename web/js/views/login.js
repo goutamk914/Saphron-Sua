@@ -1,6 +1,9 @@
 import { el, icon } from '../ui.js';
 import { LOGOS } from './providerLogos.js';
-import { loginWithProvider, loginWithEmail, signUpWithEmail, firebaseConfigured, getState } from '../auth.js';
+import {
+  loginWithProvider, loginWithEmail, signUpWithEmail, firebaseConfigured, getState,
+  recheckVerification, resendVerification, refresh, logout,
+} from '../auth.js';
 import { toggleTheme, currentTheme } from '../theme.js';
 
 const BIG = [['google', 'Continue with Google'], ['microsoft', 'Continue with Microsoft']];
@@ -12,14 +15,53 @@ function heroMarquee() {
   return el('div', { class: 'hero-marquee' }, el('div', { class: 'hero-marquee__track' }, [group(), group()]));
 }
 
+/** Single-flight runner for button actions; errors go to showErr. */
+function makeRunner(showErr) {
+  let busy = false;
+  return async (fn) => { if (busy) return; busy = true; try { await fn(); } catch (e) { showErr(e.message); } finally { busy = false; } };
+}
+
+const smallBtn = (text, cls, onclick) => el('button', { class: 'btn btn--sm ' + cls, text, onclick });
+
+/** Shown instead of the form when the server says the email is not verified yet. */
+function verifyPanel(message, run) {
+  return el('div', { class: 'error-box', style: 'margin-top:14px;display:grid;gap:10px' }, [
+    el('span', { text: message }),
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
+      smallBtn("I've verified my email", 'btn--primary', () => run(recheckVerification)),
+      smallBtn('Resend verification email', 'btn--ghost', () => run(resendVerification)),
+      smallBtn('Sign out', 'btn--ghost', () => run(logout)),
+    ]),
+  ]);
+}
+
+/** A signed-in self-signup that a school admin has not approved yet. */
+function pendingCard(pending) {
+  const status = el('p', { class: 'helper', style: 'margin-top:12px' });
+  const run = makeRunner((m) => { status.textContent = m; });
+  const check = () => run(async () => {
+    await refresh();
+    if (getState().pending) status.textContent = "Still waiting. You'll get in as soon as an administrator approves your account.";
+  });
+  return el('div', { class: 'login__card' }, [
+    el('h2', { class: 'display', style: 'font-size:28px', text: 'Waiting for approval' }),
+    el('p', { class: 'helper', style: 'margin:8px 0 18px', text: `Thanks for signing up${pending.email ? ' as ' + pending.email : ''}. Your school administrator needs to approve your account before you can use Saphron Sua.` }),
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
+      smallBtn('Check again', 'btn--primary', check),
+      smallBtn('Sign out', 'btn--ghost', () => run(logout)),
+    ]),
+    status,
+  ]);
+}
+
 export default function loginView() {
+  const st = getState();
   const errBox = el('div');
   const showErr = (m) => errBox.replaceChildren(el('div', { class: 'error-box', style: 'margin-top:14px', text: m }));
-  const preErr = getState().error;
-  if (preErr) showErr(preErr);
-
-  let busy = false;
-  const run = async (fn) => { if (busy) return; busy = true; try { await fn(); } catch (e) { showErr(e.message); } finally { busy = false; } };
+  const run = makeRunner(showErr);
+  if (st.pending) return loginShell(pendingCard(st.pending));
+  if (st.needsVerification && st.error) errBox.replaceChildren(verifyPanel(st.error, run));
+  else if (st.error) showErr(st.error);
 
   const hero = el('div', { class: 'login__hero' }, [
     el('div', { class: 'hero-brand' }, [
@@ -69,9 +111,14 @@ export default function loginView() {
     el('div', { class: 'or', text: 'or' }),
     emailForm,
     !firebaseConfigured ? el('p', { class: 'helper', style: 'margin-top:12px', text: 'Sign-in is not configured yet.' }) : null,
+    st.notice ? el('p', { class: 'helper', role: 'status', style: 'margin-top:12px', text: st.notice }) : null,
     errBox,
   ]);
+  return loginShell(card, hero);
+}
 
+/** Page chrome around a card: back link, theme toggle, and the optional hero. */
+function loginShell(card, hero = null) {
   const themeBtn = el('button', { class: 'iconbtn', style: 'position:absolute;top:16px;right:16px;z-index:5', html: icon(currentTheme() === 'dark' ? 'sun' : 'moon'),
     onclick: (e) => { const t = toggleTheme(); e.currentTarget.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); } });
 

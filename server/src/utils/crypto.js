@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
+import { isValidFieldKey } from '../config/guards.js';
 
 // AES-256-GCM field-level encryption for sensitive text stored at rest.
 // The key comes from FIELD_ENCRYPTION_KEY (64 hex chars = 32 bytes).
@@ -7,7 +8,7 @@ const ALGO = 'aes-256-gcm';
 
 function getKey() {
   const hex = env.fieldEncryptionKey;
-  if (!hex || hex.length !== 64) return null; // not configured / invalid
+  if (!isValidFieldKey(hex)) return null; // not configured / invalid
   return Buffer.from(hex, 'hex');
 }
 

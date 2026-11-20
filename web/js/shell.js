@@ -1,98 +1,175 @@
-import { el, icon, avatar, clear } from './ui.js';
-import { navigate, currentPath } from './router.js';
-import { getState, logout } from './auth.js';
+// Persistent app shell: floating glass topbar + the glass nav wheel (top-centre).
+// Built once per signed-in user and kept across route changes; only the content area swaps.
+import { el, icon, avatar, iconLabel } from './ui.js';
+import { navigate } from './router.js';
+import { logout } from './auth.js';
 import { toggleTheme, currentTheme } from './theme.js';
 import { api } from './api.js';
+import { navItemsFor, navRootFor } from './nav.js';
+import { getSettings, onSettings, patchSettings } from './settingsStore.js';
+import { onCounts, getCounts } from './notifier.js';
+import { unsubscribePush } from './push.js';
+import { endSession } from './session.js';
 
-const NAV = [
-  { to: '/', label: 'Home', ic: 'home', roles: ['admin', 'parent', 'teacher', 'student'] },
-  { to: '/messages', label: 'Messages', ic: 'chat', roles: ['admin', 'parent', 'teacher', 'student'] },
-  { to: '/moderation', label: 'Moderation', ic: 'shield', roles: ['teacher', 'admin'] },
-  { to: '/tickets', label: 'Tickets', ic: 'ticket', roles: ['admin', 'parent', 'teacher'] },
-  { to: '/events', label: 'Events', ic: 'calendar', roles: ['admin', 'parent', 'teacher', 'student'] },
-  { to: '/documents', label: 'Documents', ic: 'folder', roles: ['admin', 'parent', 'teacher'] },
-  { to: '/surveys', label: 'Surveys', ic: 'clipboard', roles: ['admin', 'parent', 'teacher'] },
-  { to: '/rewards', label: 'Rewards', ic: 'award', roles: ['admin', 'parent', 'teacher', 'student'] },
-  { to: '/users', label: 'Users', ic: 'users', roles: ['admin'] },
-  { to: '/settings', label: 'Settings', ic: 'settings', roles: ['admin'] },
-  { to: '/notifications', label: 'Notifications', ic: 'bell', roles: ['admin', 'parent', 'teacher', 'student'] },
-];
+let shell = null;
 
-export function renderShell(content) {
-  const { profile } = getState();
-  const path = currentPath();
-  const role = profile?.role;
+const badgeText = (n) => (n > 99 ? '99+' : String(n));
 
-  const orgName = el('span', { class: 'rail__org', text: '' });
-  api.get('/auth/org').then((d) => { if (d.org?.name) orgName.textContent = d.org.name; }).catch(() => {});
-
-  const rail = el('aside', { class: 'rail', id: 'rail' }, [
-    el('div', { class: 'rail__brand' }, [
-      el('span', { class: 'dashmark', style: 'width:34px;height:34px;color:var(--gold)' }, el('img', { src: 'assets/logo.webp', alt: '' })),
-      el('div', {}, [el('b', { text: 'Saphron Sua' }), orgName]),
-    ]),
-    el('nav', { class: 'rail__nav' },
-      NAV.filter((n) => n.roles.includes(role)).map((n) =>
-        el('a', { class: 'nav-item' + (path === n.to ? ' active' : ''), href: '#' + n.to, html: icon(n.ic) + `<span>${n.label}</span>` })
-      )),
-    el('div', { class: 'rail__spacer' }),
-    el('button', {
-      class: 'rail__collapse', title: 'Collapse sidebar',
-      html: icon('chevrons', 18) + '<span>Collapse</span>',
-      onclick: () => {
-        const sh = document.querySelector('.shell');
-        if (!sh) return;
-        const collapsed = sh.classList.toggle('rail-collapsed');
-        localStorage.setItem('sua_rail_collapsed', collapsed ? '1' : '0');
-      },
-    }),
+function brand() {
+  const orgName = el('span', { class: 'topbar__org', text: '' });
+  let pending = false;
+  const refresh = () => {
+    if (orgName.textContent || pending) return;
+    pending = true;
+    api.get('/auth/org')
+      .then((d) => { if (d.org?.name) orgName.textContent = d.org.name; })
+      .catch(() => {})
+      .finally(() => { pending = false; });
+  };
+  refresh();
+  const node = el('a', { href: '#/', class: 'topbar__brand', 'aria-label': 'Saphron Sua home' }, [
+    el('span', { class: 'topbar__logo' }, el('img', { src: 'assets/logo.webp', alt: '' })),
+    el('span', { class: 'topbar__names' }, [el('b', { text: 'Saphron Sua' }), orgName]),
   ]);
+  return { node, refresh };
+}
 
-  // ---- top bar (user menu lives here, top-right) ----
-  const menuBtn = el('button', { class: 'iconbtn topbar__menu', html: icon('menu'),
-    onclick: () => document.getElementById('rail')?.classList.toggle('open') });
+function themeButton() {
+  const btn = el('button', { class: 'iconbtn topbar__theme', 'aria-label': 'Toggle dark mode' });
+  const paint = () => { btn.innerHTML = icon(currentTheme() === 'dark' ? 'sun' : 'moon'); btn.title = currentTheme() === 'dark' ? 'Light mode' : 'Dark mode'; };
+  btn.addEventListener('click', () => {
+    const next = toggleTheme();
+    paint();
+    patchSettings({ 'appearance.theme': next }).catch((e) => console.warn('[theme] not saved:', e.message));
+  });
+  window.addEventListener('sua:theme', paint);
+  paint();
+  return { btn, off: () => window.removeEventListener('sua:theme', paint) };
+}
 
-  const themeBtn = el('button', { class: 'iconbtn', title: 'Toggle theme', html: icon(currentTheme() === 'dark' ? 'sun' : 'moon'),
-    onclick: (e) => { const t = toggleTheme(); e.currentTarget.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); } });
+function bellButton() {
+  const badge = el('span', { class: 'badge-dot', hidden: true });
+  const bell = el('a', { href: '#/notifications', class: 'iconbtn iconbtn--badge', 'aria-label': 'Notifications', html: icon('bell') }, []);
+  bell.appendChild(badge);
+  const update = (n) => {
+    badge.hidden = !n;
+    badge.textContent = n ? badgeText(n) : '';
+    bell.setAttribute('aria-label', n ? `Notifications, ${n} unread` : 'Notifications');
+  };
+  return { bell, update };
+}
 
-  const bell = el('a', { href: '#/notifications', class: 'iconbtn', style: 'position:relative', html: icon('bell') });
-  api.get('/notifications?unread=true').then((d) => {
-    if (d.unreadCount > 0) bell.appendChild(el('span', { class: 'badge-dot', text: d.unreadCount > 9 ? '9+' : String(d.unreadCount) }));
-  }).catch(() => {});
-
-  // User menu: avatar button + dropdown
-  const menuPanel = el('div', { class: 'usermenu__panel', hidden: true }, [
+function accountMenu(profile) {
+  const panel = el('div', { class: 'usermenu__panel glass', hidden: true, role: 'menu' });
+  const btn = el('button', { class: 'usermenu__btn', 'aria-label': 'Account menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, avatar(profile.displayName || '?', 34));
+  const toggle = (force) => {
+    const show = force === undefined ? panel.hidden : force;
+    panel.hidden = !show;
+    btn.setAttribute('aria-expanded', String(show));
+    if (show) panel.querySelector('.usermenu__item')?.focus();
+  };
+  const item = (ic, label, onclick) => el('button', { class: 'usermenu__item', role: 'menuitem', onclick: () => { toggle(false); onclick(); } }, iconLabel(ic, label, 16));
+  panel.append(
     el('div', { class: 'usermenu__head' }, [
-      avatar(profile?.displayName || '?', 40),
-      el('div', { style: 'min-width:0' }, [
-        el('b', { text: profile?.displayName || '', style: 'display:block;overflow:hidden;text-overflow:ellipsis' }),
-        el('small', { class: 'helper', text: profile?.email || '' }),
-      ]),
+      avatar(profile.displayName || '?', 40),
+      el('div', { class: 'usermenu__who' }, [el('b', { text: profile.displayName || '' }), el('small', { class: 'helper', text: profile.email || '' })]),
     ]),
-    el('div', { class: 'usermenu__role' }, el('span', { class: 'chip chip--gold', style: 'text-transform:capitalize', text: role })),
+    el('div', { class: 'usermenu__role' }, el('span', { class: 'chip chip--gold', text: profile.role })),
     el('hr', { class: 'divider' }),
-    role === 'admin' ? el('a', { href: '#/settings', class: 'usermenu__item', html: icon('settings', 16) + '<span>Organization settings</span>', onclick: () => toggle(false) }) : null,
-    el('a', { href: '#/notifications', class: 'usermenu__item', html: icon('bell', 16) + '<span>Notifications</span>', onclick: () => toggle(false) }),
-    el('button', { class: 'usermenu__item', html: icon('logout', 16) + '<span>Sign out</span>', onclick: async () => { await logout(); navigate('/login'); } }),
-  ]);
-  const avatarBtn = el('button', { class: 'usermenu__btn', 'aria-label': 'Account', onclick: (e) => { e.stopPropagation(); toggle(); } }, [
-    avatar(profile?.displayName || '?', 34),
-  ]);
-  function toggle(force) {
-    const show = force === undefined ? menuPanel.hidden : force;
-    menuPanel.hidden = !show;
+    item('settings', 'Settings', () => navigate('/settings')),
+    item('bell', 'Notifications', () => navigate('/notifications')),
+    item('moon', 'Switch light / dark', () => { const next = toggleTheme(); patchSettings({ 'appearance.theme': next }).catch(() => {}); }),
+    item('logout', 'Sign out', async () => { await unsubscribePush(); endSession(); await logout(); navigate('/login'); }),
+  );
+  btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggle(false); btn.focus(); } });
+  const outside = () => toggle(false);
+  document.addEventListener('click', outside);
+  const wrap = el('div', { class: 'usermenu', onclick: (e) => e.stopPropagation() }, [btn, panel]);
+  return { wrap, off: () => document.removeEventListener('click', outside) };
+}
+
+// Fallback list navigation, shown only if the wheel module cannot load.
+function fallbackNav(items) {
+  const panel = el('nav', { class: 'fallnav glass', hidden: true, 'aria-label': 'Main' },
+    items.map((n) => el('a', { href: '#' + n.to, class: 'fallnav__item', onclick: () => { panel.hidden = true; } }, iconLabel(n.ic, n.label, 16))));
+  const btn = el('button', { class: 'iconbtn', 'aria-label': 'Open navigation', html: icon('menu'), onclick: (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; } });
+  return el('div', { class: 'fallnav-wrap' }, [btn, panel]);
+}
+
+async function createWheel(s) {
+  const items = navItemsFor(s.role, getSettings().disabled).map(({ to, label, ic, badgeKey }) => ({ to, label, ic, badge: badgeKey ? getCounts()[badgeKey] || 0 : 0 }));
+  try {
+    const { createNavWheel } = await import('./navWheel.js');
+    if (shell !== s) return;
+    s.wheel?.destroy();
+    s.wheel = createNavWheel({ items, current: s.current, onNavigate: (to) => navigate(to) });
+    document.body.appendChild(s.wheel.el);
+    s.fallbackSlot.replaceChildren();
+    applyBadges(s, getCounts());
+  } catch (e) {
+    console.warn('[shell] nav wheel unavailable, using list navigation:', e.message);
+    s.fallbackSlot.replaceChildren(fallbackNav(items));
   }
-  document.addEventListener('click', () => { menuPanel.hidden = true; }, { once: false });
-  const userMenu = el('div', { class: 'usermenu', onclick: (e) => e.stopPropagation() }, [avatarBtn, menuPanel]);
+}
 
-  const topbar = el('div', { class: 'topbar' }, [
-    menuBtn,
-    el('div', { class: 'search' }, [el('span', { html: icon('search') }), el('input', { placeholder: 'Search Saphron Sua', 'aria-label': 'Search' })]),
-    el('div', { class: 'topbar__right' }, [themeBtn, bell, userMenu]),
+function applyBadges(s, counts) {
+  s.bellUpdate(counts.notifications || 0);
+  if (!s.wheel) return;
+  navItemsFor(s.role, getSettings().disabled).filter((n) => n.badgeKey).forEach((n) => s.wheel.setBadge(n.to, counts[n.badgeKey] || 0));
+}
+
+function buildShell(profile) {
+  const theme = themeButton();
+  const { bell, update } = bellButton();
+  const menu = accountMenu(profile);
+  const fallbackSlot = el('div', { class: 'topbar__fallback' });
+  const brandBits = brand();
+  const topbar = el('header', { class: 'topbar' }, [
+    el('div', { class: 'topbar__left' }, [fallbackSlot, brandBits.node]),
+    el('div', { class: 'topbar__right' }, [theme.btn, bell, menu.wrap]),
   ]);
+  const content = el('div', { class: 'content__wrap' });
+  const main = el('main', { class: 'content', id: 'main', tabindex: '-1' }, content);
+  const root = el('div', { class: 'shell' }, [el('a', { href: '#main', class: 'skip-link', text: 'Skip to content', onclick: (e) => { e.preventDefault(); main.focus(); } }), topbar, main]);
+  const s = { userId: profile._id, role: profile.role, root, content, main, fallbackSlot, wheel: null, current: '/', bellUpdate: update, refreshOrg: brandBits.refresh, offs: [theme.off, menu.off] };
+  let disabledKey = getSettings().disabled.join(',');
+  s.offs.push(onCounts((c) => applyBadges(s, c)));
+  s.offs.push(onSettings((st) => {
+    const key = st.disabled.join(',');
+    if (key !== disabledKey) { disabledKey = key; createWheel(s); }
+  }));
+  return s;
+}
 
-  const contentWrap = el('div', { class: 'content' }, [el('div', { class: 'content__wrap' }, content)]);
-  const main = el('div', { class: 'main' }, [topbar, contentWrap]);
-  const collapsed = localStorage.getItem('sua_rail_collapsed') === '1';
-  return el('div', { class: 'shell' + (collapsed ? ' rail-collapsed' : '') }, [rail, main]);
+/** Mounts a view's node inside the persistent shell. */
+export function mountInShell(node, { profile, path }) {
+  const app = document.getElementById('app');
+  if (!shell || shell.userId !== profile._id) {
+    destroyShell();
+    shell = buildShell(profile);
+    createWheel(shell);
+  }
+  if (!shell.root.isConnected) app.replaceChildren(shell.root);
+  shell.content.replaceChildren(node);
+  shell.refreshOrg();
+  shell.current = navRootFor(path)?.to || path;
+  shell.wheel?.setCurrent(shell.current);
+  shell.main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+/** Highlights the nav entry for a path without remounting (used for in-place view updates). */
+export function setShellCurrent(path) {
+  if (!shell) return;
+  shell.current = navRootFor(path)?.to || path;
+  shell.wheel?.setCurrent(shell.current);
+}
+
+export function destroyShell() {
+  if (!shell) return;
+  shell.offs.forEach((off) => off());
+  shell.wheel?.destroy();
+  shell.root.remove();
+  shell = null;
 }

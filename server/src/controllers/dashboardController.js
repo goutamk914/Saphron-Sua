@@ -1,5 +1,7 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
-import Message, { Conversation } from '../models/Message.js';
+import { Conversation } from '../models/Message.js';
+import SafetyAlert from '../models/SafetyAlert.js';
+import { alertScopeFilter } from '../services/safetyScope.js';
 import Ticket from '../models/Ticket.js';
 import Event from '../models/Event.js';
 import Notification from '../models/Notification.js';
@@ -38,7 +40,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
       Ticket.countDocuments({ status: 'in_progress' }),
       Ticket.countDocuments({ status: 'resolved', resolvedAt: { $gte: new Date(now - 24 * 3600e3) } }),
       User.countDocuments({ isActive: true }),
-      Message.countDocuments({ moderationStatus: 'flagged' }),
+      SafetyAlert.countDocuments({ status: 'open' }),
       Survey.countDocuments({ status: 'open' }),
     ]);
     return res.json({
@@ -53,7 +55,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
   if (me.role === 'teacher') {
     const classIds = me.teachesClassrooms || [];
     const [pendingModeration, myTickets, mySurveys] = await Promise.all([
-      Message.countDocuments({ moderator: me._id, moderationStatus: { $in: ['pending', 'flagged'] } }),
+      alertScopeFilter(me).then((scope) => SafetyAlert.countDocuments({ $and: [scope, { status: 'open' }] })),
       Ticket.countDocuments({ submittedBy: me._id, status: { $ne: 'resolved' } }),
       Survey.countDocuments({ createdBy: me._id }),
     ]);

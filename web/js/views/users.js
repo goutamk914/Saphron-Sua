@@ -1,44 +1,135 @@
-import { el, icon, avatar, spinner, empty, modal, toast } from '../ui.js';
+// People (admins): roles, activation, classroom placement, guardian links, roster import.
+import { el, icon, avatar, spinner, empty, errorBox, toast, pageHead, tabs } from '../ui.js';
 import { api } from '../api.js';
+import { openRosterImport } from './rosterImport.js';
+import { openAddUser, openNewClassroom, openGuardians } from './peopleActions.js';
+
+const SEARCH_DEBOUNCE_MS = 250;
+const PENDING = 'pending';
+// Roles an admin can grant to a self-signup (never admin through approval).
+const APPROVE_ROLES = ['parent', 'teacher', 'student'];
+const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
+
+async function moveToClassroom(user, toId, classrooms) {
+  const fromId = idOf(user.classroom) || classrooms.find((c) => (c.students || []).some((s) => idOf(s) === user._id))?._id;
+  if (fromId && fromId !== toId) await api.patch('/admin/classrooms/' + fromId, { removeStudentIds: [user._id] });
+  if (toId) await api.patch('/admin/classrooms/' + toId, { addStudentIds: [user._id] });
+}
+
+function classroomSelect(user, classrooms, reload) {
+  const current = idOf(user.classroom) || classrooms.find((c) => (c.students || []).some((s) => idOf(s) === user._id))?._id || '';
+  const sel = el('select', { class: 'select select--sm', 'aria-label': 'Classroom for ' + user.displayName }, [
+    el('option', { value: '', text: 'No classroom' }),
+    ...classrooms.map((c) => el('option', { value: c._id, text: c.name, selected: c._id === current })),
+  ]);
+  sel.addEventListener('change', async () => {
+    sel.disabled = true;
+    try { await moveToClassroom({ ...user, classroom: current }, sel.value, classrooms); toast('Classroom updated'); reload(); }
+    catch (e) { toast(e.message, 'err'); sel.value = current; }
+    finally { sel.disabled = false; }
+  });
+  return sel;
+}
+
+function userRow(u, ctx) {
+  const roleSel = el('select', { class: 'select select--sm', 'aria-label': 'Role for ' + u.displayName }, ['admin', 'teacher', 'parent', 'student'].map((r) => el('option', { value: r, text: r, selected: r === u.role })));
+  roleSel.addEventListener('change', async () => {
+    try { await api.patch('/admin/users/' + u._id, { role: roleSel.value }); toast('Role updated'); ctx.reload(); }
+    catch (e) { toast(e.message, 'err'); roleSel.value = u.role; }
+  });
+  const isStudent = u.role === 'student';
+  return el('div', { class: 'row person-row' }, [
+    avatar(u.displayName, 40),
+    el('div', { class: 'row__main' }, [
+      el('b', { text: u.displayName + (u.isActive === false ? ' (inactive)' : '') }),
+      el('small', { text: u.email + (u.gradeLevel ? ' · Grade ' + u.gradeLevel : '') }),
+    ]),
+    el('div', { class: 'person-row__actions' }, [
+      isStudent ? classroomSelect(u, ctx.classrooms, ctx.reload) : null,
+      isStudent ? el('button', { class: 'btn btn--ghost btn--sm', onclick: () => openGuardians({ student: u, onDone: ctx.reload }) }, [el('span', { 'aria-hidden': 'true', html: icon('heart', 14) }), `Guardians (${(u.guardians || []).length})`]) : null,
+      roleSel,
+      el('button', { class: 'btn btn--ghost btn--sm', text: u.isActive === false ? 'Reactivate' : 'Deactivate', onclick: async () => {
+        try { await api.patch('/admin/users/' + u._id, { isActive: u.isActive === false }); ctx.reload(); } catch (e) { toast(e.message, 'err'); }
+      } }),
+    ]),
+  ]);
+}
+
+/** A self-signup waiting for approval: pick a role and approve, or reject. */
+function pendingRow(u, ctx) {
+  const roleSel = el('select', { class: 'select select--sm', 'aria-label': 'Role to approve ' + u.displayName },
+    APPROVE_ROLES.map((r) => el('option', { value: r, text: r, selected: r === 'parent' })));
+  const act = async (fn, okMsg) => {
+    try { await fn(); toast(okMsg); ctx.reload(); } catch (e) { toast(e.message, 'err'); }
+  };
+  const approve = () => act(() => api.post('/admin/users/' + u._id + '/approve', { role: roleSel.value }), 'Approved as ' + roleSel.value);
+  const reject = () => {
+    if (!window.confirm('Reject ' + u.email + '? They will not be able to sign in.')) return;
+    act(() => api.del('/admin/users/' + u._id), 'Signup rejected');
+  };
+  return el('div', { class: 'row person-row' }, [
+    avatar(u.displayName, 40),
+    el('div', { class: 'row__main' }, [
+      el('b', { text: u.displayName }),
+      el('small', { text: u.email + ' · signed up ' + new Date(u.createdAt).toLocaleDateString() }),
+    ]),
+    el('div', { class: 'person-row__actions' }, [
+      roleSel,
+      el('button', { class: 'btn btn--primary btn--sm', text: 'Approve', onclick: approve }),
+      el('button', { class: 'btn btn--ghost btn--sm', text: 'Reject', onclick: reject }),
+    ]),
+  ]);
+}
 
 export default function usersView() {
-  const root = el('div', {});
-  const wrap = el('div', {}, spinner('Loading users'));
-  let role = ''; let q = '';
+  let role = '';
+  let q = '';
+  let classrooms = [];
+  let org = null;
+  const wrap = el('div', {}, spinner('Loading people'));
+  const classSummary = el('div', { class: 'helper class-summary' });
 
-  const load = () => { const p = new URLSearchParams(); if (role) p.set('role', role); if (q) p.set('q', q);
-    api.get('/admin/users?' + p.toString()).then(({ users }) => {
-      if (!users.length) { wrap.replaceChildren(empty('No users found', 'Try a different search or add a user.')); return; }
-      wrap.replaceChildren(el('div', { class: 'card card--pad0' }, el('div', { class: 'list', style: 'padding:8px' }, users.map((u) => el('div', { class: 'row' }, [
-        avatar(u.displayName, 40),
-        el('div', { class: 'row__main' }, [el('b', { text: u.displayName + (u.isActive ? '' : ' (inactive)') }), el('small', { text: u.email + (u.gradeLevel ? ' · Grade ' + u.gradeLevel : '') })]),
-        el('select', { class: 'select', style: 'width:130px;padding:6px 10px', onchange: async (e) => { try { await api.patch('/admin/users/' + u._id, { role: e.target.value }); toast('Role updated'); } catch (err) { toast(err.message, 'err'); } } },
-          ['admin', 'teacher', 'parent', 'student'].map((r) => el('option', { value: r, text: r, selected: r === u.role }))),
-        el('button', { class: 'btn btn--ghost btn--sm', text: u.isActive ? 'Deactivate' : 'Reactivate', onclick: async () => { await api.patch('/admin/users/' + u._id, { isActive: !u.isActive }); load(); } }),
-      ])))));
-    }).catch((e) => wrap.replaceChildren(el('div', { class: 'error-box', text: e.message }))); };
-
-  const search = el('input', { class: 'input', placeholder: 'Search name or email…', oninput: (e) => { q = e.target.value; clearTimeout(window.__u); window.__u = setTimeout(load, 250); } });
-  const tabs = el('div', { class: 'tabs' }, ['', 'admin', 'teacher', 'parent', 'student'].map((r) => el('button', { class: 'tab' + (role === r ? ' active' : ''), text: r || 'all', onclick: (e) => { role = r; [...e.target.parentNode.children].forEach((c) => c.classList.remove('active')); e.target.classList.add('active'); load(); } })));
-
-  function add() {
-    const f = { name: el('input', { class: 'input' }), email: el('input', { class: 'input', type: 'email', placeholder: 'name@school.org' }),
-      role: el('select', { class: 'select' }, ['parent', 'teacher', 'student', 'admin'].map((r) => el('option', { value: r, text: r }))), grade: el('input', { class: 'input', placeholder: 'K–5' }) };
-    const m = modal({ title: 'Add a user', body: [
-      el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Full name' }), f.name]),
-      el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Email' }), f.email]),
-      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, [el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Role' }), f.role]), el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Grade (students)' }), f.grade])]),
-      el('div', { class: 'helper', text: 'They sign in with this email via Google/SSO. Roles are enforced server-side.' }),
-    ], footer: [el('button', { class: 'btn btn--ghost', text: 'Cancel', onclick: () => m.close() }), el('button', { class: 'btn btn--gold', text: 'Create', onclick: async () => {
-      if (!f.name.value || !f.email.value) { toast('Name and email required', 'err'); return; }
-      try { await api.post('/admin/users', { displayName: f.name.value, email: f.email.value, role: f.role.value, gradeLevel: f.grade.value }); m.close(); toast('User created'); load(); } catch (e) { toast(e.message, 'err'); }
-    } })] });
+  async function loadClassrooms() {
+    try { classrooms = (await api.get('/admin/classrooms')).classrooms || []; }
+    catch (e) { classrooms = []; classSummary.textContent = 'Classrooms unavailable: ' + e.message; return; }
+    classSummary.textContent = classrooms.length ? `${classrooms.length} classroom${classrooms.length === 1 ? '' : 's'}: ` + classrooms.map((c) => `${c.name} (${c.teacher?.displayName || 'no teacher'}, ${(c.students || []).length} students)`).join(' · ') : 'No classrooms yet.';
   }
+  async function load() {
+    const isPending = role === PENDING;
+    const p = new URLSearchParams();
+    if (isPending) p.set('pending', 'true');
+    else if (role) p.set('role', role);
+    if (q) p.set('q', q);
+    try {
+      const [{ users = [] }] = await Promise.all([api.get('/admin/users?' + p.toString()), loadClassrooms()]);
+      const ctx = { classrooms, reload: load };
+      const rowFor = isPending ? pendingRow : userRow;
+      const none = isPending ? empty('No one is waiting', 'New self-signups appear here for approval.') : empty('No people found', 'Try a different search, add someone, or import a roster.');
+      wrap.replaceChildren(users.length ? el('div', { class: 'card card--pad0' }, el('div', { class: 'list list--pad' }, users.map((u) => rowFor(u, ctx)))) : none);
+    } catch (e) { wrap.replaceChildren(errorBox(e.message)); }
+  }
+  api.get('/admin/school').then((d) => { org = d.org; }).catch(() => {});
 
-  root.append(el('div', { class: 'page-head' }, [
-    el('div', {}, [el('h1', { class: 'display', style: 'font-size:28px', text: 'Users' }), el('p', { text: 'Provision accounts, roles and permissions' })]),
-    el('button', { class: 'btn btn--gold', html: icon('plus', 16) + ' Add user', onclick: add }),
-  ]), el('div', { style: 'display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center' }, [el('div', { style: 'flex:1;min-width:200px' }, search), tabs]), wrap);
+  let timer = null;
+  const search = el('input', { class: 'input', type: 'search', placeholder: 'Search name or email…', 'aria-label': 'Search people' });
+  search.addEventListener('input', () => { q = search.value.trim(); clearTimeout(timer); timer = setTimeout(load, SEARCH_DEBOUNCE_MS); });
+  const roleTabs = tabs([['', 'All'], ['admin', 'Admins'], ['teacher', 'Teachers'], ['parent', 'Parents'], ['student', 'Students'], [PENDING, 'Pending approval']], role, (r) => { role = r; load(); });
+
+  const btn = (ic, label, cls, onclick) => el('button', { class: 'btn ' + cls, onclick }, [el('span', { 'aria-hidden': 'true', html: icon(ic, 16) }), label]);
+  const actions = [
+    btn('upload', 'Import roster', 'btn--ghost', () => openRosterImport({ emailDomain: org?.emailDomain, classroomNames: classrooms.map((c) => c.name), onDone: load })),
+    btn('building', 'New classroom', 'btn--ghost', async () => {
+      try { const { users = [] } = await api.get('/admin/users?role=teacher'); openNewClassroom({ teachers: users, onDone: load }); } catch (e) { toast(e.message, 'err'); }
+    }),
+    btn('plus', 'Add person', 'btn--primary', () => openAddUser({ onDone: load })),
+  ];
+
+  const root = el('div', {}, [
+    pageHead('People', 'Accounts, roles, classrooms and guardians', actions),
+    el('div', { class: 'toolbar' }, [el('div', { class: 'toolbar__grow' }, search), roleTabs]),
+    classSummary,
+    wrap,
+  ]);
   load();
   return root;
 }

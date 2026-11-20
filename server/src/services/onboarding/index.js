@@ -1,0 +1,90 @@
+import School from '../../models/School.js';
+import User from '../../models/User.js';
+import { httpError } from '../../utils/asyncHandler.js';
+import { ensureTeacherThreads } from '../../utils/classroomThreads.js';
+import { sanitizePolicies } from '../../utils/settings.js';
+import { ensureDefaultChannels } from '../channelService.js';
+import { validateOrg, validatePerson, validateClassroomRow, assertArray, IMPORT_LIMITS } from './validate.js';
+import { upsertPeople, linkGuardians } from './people.js';
+import { collectRoomSpecs, upsertClassrooms, assignStudents } from './rooms.js';
+
+/** Validate rows; returns good rows (1-based `row`) and errors. Duplicate emails are rejected. */
+function validateRows(list, validator, field) {
+  const good = [];
+  const errors = [];
+  const seen = new Map();
+  list.forEach((raw, i) => {
+    const row = i + 1;
+    const res = validator(raw);
+    const value = res[field];
+    if (res.error) return errors.push({ row, message: res.error });
+    const dupKey = field === 'person' ? value.email : value.name.toLowerCase();
+    if (seen.has(dupKey)) return errors.push({ row, message: `Duplicate of row ${seen.get(dupKey)}.` });
+    seen.set(dupKey, row);
+    return good.push({ row, [field]: value });
+  });
+  return { good, errors };
+}
+
+async function ensureThreadsFor(classroomIds) {
+  let threads = 0;
+  for (const id of classroomIds) threads += await ensureTeacherThreads(id);
+  return threads;
+}
+
+/**
+ * Import people (+ optional classroom rows) into a school.
+ * @returns {{ summary: { created, updated, classrooms, threads }, errors: {row, section, message}[], rooms: object[] }}
+ */
+export async function importRoster(school, { people, classrooms }) {
+  const peopleIn = validateRows(assertArray(people, 'people', IMPORT_LIMITS.PEOPLE_MAX), validatePerson, 'person');
+  const roomsIn = validateRows(assertArray(classrooms, 'classrooms', IMPORT_LIMITS.CLASSROOMS_MAX), validateClassroomRow, 'room');
+  const upserted = await upsertPeople(peopleIn.good, school?._id);
+  const guardians = await linkGuardians(peopleIn.good, upserted.byEmail, school?._id);
+  const specs = collectRoomSpecs(roomsIn.good, peopleIn.good);
+  const rooms = await upsertClassrooms(specs, upserted.byEmail, school?._id);
+  const placed = await assignStudents(peopleIn.good, upserted.byEmail, rooms.rooms);
+  const threads = await ensureThreadsFor(placed.touched);
+  const errors = [
+    ...roomsIn.errors.map((e) => ({ ...e, section: 'classrooms' })),
+    ...rooms.errors.map((message) => ({ row: null, section: 'classrooms', message })),
+    ...[...peopleIn.errors, ...guardians.errors, ...placed.errors].map((e) => ({ ...e, section: 'people' })),
+  ];
+  return {
+    summary: { created: upserted.created + guardians.created, updated: upserted.updated, classrooms: rooms.created, threads },
+    errors,
+    rooms: [...rooms.rooms.values()],
+  };
+}
+
+async function upsertOrg(orgInput, existing) {
+  const fields = validateOrg(orgInput || {}, { partial: Boolean(existing) });
+  if (existing) {
+    await School.updateOne({ _id: existing._id }, { $set: fields });
+    return School.findById(existing._id).lean();
+  }
+  return (await School.create(fields)).toObject();
+}
+
+const CHANNEL_OPTS = ['schoolAnnouncements', 'pta', 'classChannels'];
+
+function parseChannelOpts(raw) {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'channels must be an object.');
+  return Object.fromEntries(CHANNEL_OPTS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k] !== false]));
+}
+
+/** Full organization onboarding (§6). */
+export async function runOnboarding(admin, body) {
+  const policies = body.policies === undefined ? undefined : sanitizePolicies(body.policies);
+  const channelOpts = parseChannelOpts(body.channels);
+  const existing = await School.findOne().lean();
+  const org = await upsertOrg(body.org, existing);
+  if (policies) await School.updateOne({ _id: org._id }, { $set: { policies } });
+  await User.updateMany({ $or: [{ school: { $exists: false } }, { school: null }] }, { $set: { school: org._id } });
+  const roster = await importRoster(org, { people: body.people, classrooms: body.classrooms });
+  const channels = await ensureDefaultChannels(org, admin._id, roster.rooms, channelOpts);
+  await School.updateOne({ _id: org._id }, { $set: { onboardingComplete: true } });
+  const finalOrg = await School.findById(org._id).lean();
+  return { org: finalOrg, summary: { ...roster.summary, channels }, errors: roster.errors };
+}

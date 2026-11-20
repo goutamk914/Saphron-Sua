@@ -10,7 +10,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => {
-    const safe = file.originalname.replace(/[^\w.\-]+/g, '_');
+    const safe = file.originalname.replace(/[^\w.-]+/g, '_');
     cb(null, `${Date.now()}_${safe}`);
   },
 });
@@ -22,7 +22,7 @@ export const upload = multer({
   fileFilter: (_req, file, cb) => {
     const banned = ['.exe', '.sh', '.bat', '.js', '.cmd'];
     const ext = path.extname(file.originalname).toLowerCase();
-    if (banned.includes(ext)) return cb(new Error('File type not allowed.'));
+    if (banned.includes(ext)) return cb(Object.assign(new Error('File type not allowed.'), { status: 400 }));
     cb(null, true);
   },
 });

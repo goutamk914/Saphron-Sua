@@ -1,12 +1,15 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
-import Ticket, { TICKET_STATUSES, TICKET_PRIORITIES } from '../models/Ticket.js';
+import Ticket, { TICKET_STATUSES, TICKET_PRIORITIES, TICKET_CATEGORIES } from '../models/Ticket.js';
+import { optionalQueryEnum, optionalQueryId } from '../utils/validate.js';
 import { notify } from '../utils/notify.js';
 import { isAdmin } from '../middleware/rbac.js';
 
 // GET /api/tickets - admins see all; others see their own.
 export const listTickets = asyncHandler(async (req, res) => {
   const me = req.user;
-  const { status, category, assignedTo } = req.query;
+  const status = optionalQueryEnum(req.query.status, 'status', TICKET_STATUSES);
+  const category = optionalQueryEnum(req.query.category, 'category', TICKET_CATEGORIES);
+  const assignedTo = optionalQueryId(req.query.assignedTo, 'assignedTo');
   const filter = {};
   if (!isAdmin(req)) filter.submittedBy = me._id;
   if (status) filter.status = status;
