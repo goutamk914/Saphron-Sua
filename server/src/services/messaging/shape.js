@@ -1,4 +1,5 @@
-import { decrypt } from '../../utils/crypto.js';
+import { decrypt, AAD } from '../../utils/crypto.js';
+import { safePhotoURL } from '../../utils/profile.js';
 
 // API shapes for conversations and messages. Messages NEVER carry safety or
 // moderation data; that lives in SafetyAlert and is served to staff only.
@@ -9,11 +10,11 @@ export const PREVIEW_MAX = 80;
 const idStr = (x) => (x == null ? x : String(x._id ?? x));
 
 export const shapeParticipant = (p) => (p && p.displayName !== undefined
-  ? { _id: idStr(p), displayName: p.displayName, role: p.role, photoURL: p.photoURL || '' }
+  ? { _id: idStr(p), displayName: p.displayName, role: p.role, photoURL: safePhotoURL(p.photoURL) }
   : { _id: idStr(p) });
 
 /** Decrypted preview (rows written before preview encryption are plain text). */
-export const previewOf = (c) => decrypt(c.lastMessagePreview || '', c.lastMessagePreviewEncrypted) || '';
+export const previewOf = (c) => decrypt(c.lastMessagePreview || '', c.lastMessagePreviewEncrypted, AAD.CONVERSATION_PREVIEW) || '';
 
 function unreadFor(unread, userId) {
   if (!unread) return 0;
@@ -66,7 +67,7 @@ export function shapeMessage(m) {
     _id: idStr(m),
     conversation: idStr(m.conversation),
     sender: shapeParticipant(m.sender),
-    body: decrypt(m.body, m.encrypted),
+    body: decrypt(m.body, m.encrypted, AAD.MESSAGE_BODY),
     kind: m.kind || 'text',
     createdAt: m.createdAt,
     readBy: (m.readBy || []).map(idStr),

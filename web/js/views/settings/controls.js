@@ -1,5 +1,5 @@
 // Shared renderers for settings schema rows (used by Settings, Policies and Family controls).
-import { el, icon, switchEl } from '../../ui.js';
+import { el, switchEl } from '../../ui.js';
 
 export const GROUP_ORDER = ['Notifications', 'Delivery', 'Quiet hours', 'Privacy', 'Appearance'];
 
@@ -56,7 +56,7 @@ export function controlFor(def, value, { disabled, onChange }) {
 
 export function lockBadge(by) {
   return el('span', { class: 'lock-badge' }, [
-    el('span', { 'aria-hidden': 'true', html: icon('lock', 12) }),
+    el('span', { 'aria-hidden': 'true', icon: ['lock', 12] }),
     el('span', { text: by === 'parent' ? 'Managed by your parent' : 'Managed by your school' }),
   ]);
 }

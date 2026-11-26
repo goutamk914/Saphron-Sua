@@ -1,5 +1,5 @@
 import { ROLES } from '../../models/User.js';
-import { ORG_TYPES } from '../../models/School.js';
+import { ORG_TYPES, STAFF_STUDENT_SCOPES } from '../../models/School.js';
 import { httpError } from '../../utils/asyncHandler.js';
 import { LIMITS, isEmail, normalizeEmail } from '../../utils/validate.js';
 
@@ -25,12 +25,15 @@ function checkLength(clean) {
 /** Validate org fields; `partial` allows omitting name (for updates). Returns only provided fields. */
 export function validateOrg(org, { partial = false } = {}) {
   if (!org || typeof org !== 'object' || Array.isArray(org)) throw httpError(400, 'org must be an object.');
-  const keys = ['name', 'type', 'emailDomain', 'address', 'phone', 'website', 'contactEmail', 'timezone'];
+  const keys = ['name', 'type', 'emailDomain', 'address', 'phone', 'website', 'contactEmail', 'timezone', 'staffStudentScope'];
   const clean = Object.fromEntries(keys.filter((k) => org[k] !== undefined).map((k) => [k, str(org[k])]));
   if (!partial && !clean.name) throw httpError(400, 'An organization name is required.');
   if (clean.name === '') throw httpError(400, 'An organization name is required.');
   checkLength(clean);
   if (clean.type !== undefined && !ORG_TYPES.includes(clean.type)) throw httpError(400, `org.type must be one of ${ORG_TYPES.join(', ')}.`);
+  if (clean.staffStudentScope !== undefined && !STAFF_STUDENT_SCOPES.includes(clean.staffStudentScope)) {
+    throw httpError(400, `org.staffStudentScope must be one of ${STAFF_STUDENT_SCOPES.join(', ')}.`);
+  }
   if (clean.contactEmail && !isEmail(clean.contactEmail)) throw httpError(400, 'org.contactEmail is not a valid email.');
   if (clean.timezone && !isTimeZone(clean.timezone)) throw httpError(400, 'org.timezone is not a valid IANA timezone.');
   if (clean.emailDomain) clean.emailDomain = clean.emailDomain.toLowerCase().replace(/^@/, '');
@@ -47,13 +50,14 @@ function guardianList(raw) {
 }
 
 /** @returns {{ person?: object, error?: string }} */
-export function validatePerson(row) {
+export function validatePerson(row, { allowAdmins = false } = {}) {
   if (!row || typeof row !== 'object') return { error: 'Row must be an object.' };
   const email = normalizeEmail(row.email);
   const role = str(row.role).toLowerCase();
   const name = str(row.name ?? row.displayName);
   if (!isEmail(email)) return { error: 'A valid email is required.' };
   if (!ROLES.includes(role)) return { error: `role must be one of ${ROLES.join(', ')}.` };
+  if (role === 'admin' && !allowAdmins) return { error: 'Admin accounts cannot be created by an import (pass allowAdmins: true to allow).' };
   if (name.length > LIMITS.DISPLAY_NAME_MAX) return { error: `name must be at most ${LIMITS.DISPLAY_NAME_MAX} characters.` };
   const grade = str(row.grade ?? row.gradeLevel);
   const classroom = str(row.classroom);

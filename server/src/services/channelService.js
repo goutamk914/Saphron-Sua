@@ -33,14 +33,25 @@ export function isInAudience(user, convo, myClassroomIds) {
   return rooms.length === 0 || rooms.some((r) => myClassroomIds.includes(r));
 }
 
-/** Pure posting check. School admins may always post. */
+/** Does a channel audience reach students? (no roles = everyone) */
+export const audienceIncludesStudents = (roles) => !roles?.length || roles.includes('student');
+
+const FAMILY_ROLES = ['student', 'parent'];
+
+/**
+ * Pure posting check. School admins may always post. Students and parents may post to an
+ * audience that includes students only when explicitly listed as a manager (by an admin);
+ * "everyone" never lets one family write to other families' children.
+ */
 export function canPostTo(user, convo, inAudience) {
   if (user.role === 'admin') return true;
   if (!inAudience) return false;
   const policy = convo.channel?.postingPolicy || 'admins';
   const isCreator = idStr(convo.createdBy) === idStr(user._id);
+  const isManager = idIn(convo.channel?.managers, user._id);
+  if (FAMILY_ROLES.includes(user.role) && audienceIncludesStudents(convo.channel?.audience?.roles)) return isManager;
   if (policy === 'admins') return isCreator;
-  if (policy === 'managers') return isCreator || idIn(convo.channel?.managers, user._id);
+  if (policy === 'managers') return isCreator || isManager;
   return true;
 }
 
@@ -57,10 +68,11 @@ async function studentIdsInRooms(roomIds) {
 async function classroomAudience(roomIds, roles, schoolId) {
   const { rooms, studentIds } = await studentIdsInRooms(roomIds);
   const students = await User.find({ _id: { $in: studentIds }, isActive: true }).select('guardians').lean();
+  // Parents count only when both sides of the guardian link agree.
   const parents = await User.find({
     role: 'parent', isActive: true,
-    $or: [{ children: { $in: studentIds } }, { _id: { $in: students.flatMap((s) => s.guardians || []) } }],
-  }).select('_id').lean();
+    children: { $in: students.map((s) => s._id) }, _id: { $in: students.flatMap((s) => s.guardians || []) },
+  }).select('_id children').lean();
   const admins = roles.includes('admin')
     ? await User.find({ role: 'admin', isActive: true, ...schoolScope(schoolId) }).select('_id').lean() : [];
   return uniq([

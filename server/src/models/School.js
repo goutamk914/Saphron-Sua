@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 const { Schema } = mongoose;
 
 export const ORG_TYPES = ['school', 'district', 'county'];
+// Who a teacher may message 1:1 among students: only their own classrooms (default) or the whole school.
+export const STAFF_STUDENT_SCOPES = ['own_classrooms', 'school'];
 
 // Per-role policy: settings the school locks and features/pages it disables.
 const policySchema = new Schema(
@@ -24,6 +26,7 @@ const schoolSchema = new Schema(
     contactEmail: { type: String, trim: true, lowercase: true, default: '' },
     timezone: { type: String, default: 'America/New_York' },
     onboardingComplete: { type: Boolean, default: false },
+    staffStudentScope: { type: String, enum: STAFF_STUDENT_SCOPES, default: 'own_classrooms' },
     policies: {
       student: { type: policySchema, default: () => ({}) },
       parent: { type: policySchema, default: () => ({}) },

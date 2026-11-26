@@ -1,6 +1,6 @@
 // Safety alerts (teachers/admins): flagged student messages with context and review actions.
-import { el, icon, avatar, spinner, empty, errorBox, toast, pageHead, tabs, timeago, onUnmount, setUpdater } from '../ui.js';
-import { api } from '../api.js';
+import { el, avatar, spinner, empty, errorBox, toast, pageHead, tabs, timeago, onUnmount, setUpdater } from '../ui.js';
+import { api, seg } from '../api.js';
 import { navigate } from '../router.js';
 import { on } from '../realtime.js';
 import { refreshCounts } from '../notifier.js';
@@ -17,7 +17,7 @@ const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
 function alertCard(a) {
   return el('a', { href: '#/safety/' + a._id, class: 'card alert-card sev-' + (a.severity || 'low') }, [
     el('div', { class: 'alert-card__top' }, [
-      avatar(studentName(a), 36),
+      avatar(studentName(a), 36, a.student?.photoURL),
       el('div', { class: 'alert-card__who' }, [
         el('b', { text: studentName(a) }),
         el('small', { class: 'helper', text: [a.student?.gradeLevel ? 'Grade ' + a.student.gradeLevel : '', timeago(a.createdAt)].filter(Boolean).join(' · ') }),
@@ -42,26 +42,26 @@ function contextList(context, alert) {
 
 function detailView(id, body, onDone) {
   body.replaceChildren(spinner('Loading alert'));
-  api.get('/safety/alerts/' + id).then(({ alert, context }) => {
+  api.get('/safety/alerts/' + seg(id)).then(({ alert, context }) => {
     const note = el('textarea', { class: 'textarea', rows: '3', placeholder: 'Add a note (what you did, who you contacted)…', 'aria-label': 'Review note', value: alert.note || '' });
     const act = async (status, btn) => {
       btn.disabled = true;
       try {
-        await api.post('/safety/alerts/' + id, { status, note: note.value.trim() || undefined });
+        await api.post('/safety/alerts/' + seg(id), { status, note: note.value.trim() || undefined });
         toast('Alert ' + status);
         refreshCounts(['safety', 'notifications']);
         onDone();
       } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
     };
     const buttons = ACTIONS.map(([status, label, cls, ic]) => {
-      const b = el('button', { class: 'btn ' + cls }, [el('span', { 'aria-hidden': 'true', html: icon(ic, 15) }), label]);
+      const b = el('button', { class: 'btn ' + cls }, [el('span', { 'aria-hidden': 'true', icon: [ic, 15] }), label]);
       b.addEventListener('click', () => act(status, b));
       return b;
     });
     body.replaceChildren(el('div', { class: 'safety-detail' }, [
-      el('button', { class: 'btn btn--ghost btn--sm', onclick: () => navigate('/safety') }, [el('span', { 'aria-hidden': 'true', html: icon('back', 15) }), 'All alerts']),
+      el('button', { class: 'btn btn--ghost btn--sm', onclick: () => navigate('/safety') }, [el('span', { 'aria-hidden': 'true', icon: ['back', 15] }), 'All alerts']),
       el('section', { class: 'card sev-' + (alert.severity || 'low') + ' alert-card' }, [
-        el('div', { class: 'alert-card__top' }, [avatar(studentName(alert), 44), el('div', { class: 'alert-card__who' }, [el('b', { text: studentName(alert) }), el('small', { class: 'helper', text: new Date(alert.createdAt).toLocaleString() })]), sevChip(alert.severity), el('span', { class: 'chip chip--mute', text: alert.status })]),
+        el('div', { class: 'alert-card__top' }, [avatar(studentName(alert), 44, alert.student?.photoURL), el('div', { class: 'alert-card__who' }, [el('b', { text: studentName(alert) }), el('small', { class: 'helper', text: new Date(alert.createdAt).toLocaleString() })]), sevChip(alert.severity), el('span', { class: 'chip chip--mute', text: alert.status })]),
         alert.summary ? el('p', { class: 'alert-card__summary', text: alert.summary }) : null,
         alert.excerpt ? el('blockquote', { class: 'alert-excerpt', text: alert.excerpt }) : null,
         el('ul', { class: 'cat-reasons' }, (alert.categories || []).map((c) => el('li', {}, [sevChip(c.severity), el('b', { text: ' ' + (c.label || c.id) }), c.reason ? el('span', { class: 'helper', text: ' — ' + c.reason }) : null]))),
@@ -80,7 +80,7 @@ export default function safetyView({ params }) {
 
   function loadList() {
     body.replaceChildren(spinner('Loading alerts'));
-    api.get('/safety/alerts' + (status ? '?status=' + status : '')).then(({ alerts = [] }) => {
+    api.get('/safety/alerts' + (status ? '?status=' + encodeURIComponent(status) : '')).then(({ alerts = [] }) => {
       body.replaceChildren(alerts.length
         ? el('div', { class: 'alert-list', 'aria-live': 'polite' }, alerts.map(alertCard))
         : empty(status === 'open' ? 'All clear' : 'Nothing here', status === 'open' ? 'No open safety alerts right now.' : 'No alerts with this status.'));

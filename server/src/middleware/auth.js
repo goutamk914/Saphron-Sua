@@ -1,8 +1,10 @@
-import { admin, isFirebaseReady } from '../config/firebase.js';
+import { firebaseAuth, isFirebaseReady } from '../config/firebase.js';
 import { env } from '../config/env.js';
 import User from '../models/User.js';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { provisionUser, canProvision } from '../services/accounts/provision.js';
+import { createCachedVerifier } from '../services/auth/tokenCache.js';
+import { userLimiter } from '../http/rateLimits.js';
 
 const LOGIN_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -12,7 +14,12 @@ export const AUTH_MESSAGES = Object.freeze({
   PENDING: 'Your account is waiting for approval by your school administrator.',
   NO_ACCOUNT: 'No account provisioned for this identity. Contact your school admin.',
   DEACTIVATED: 'This account has been deactivated.',
+  NOT_SET_UP: "This organization hasn't been set up yet.",
+  STAFF_SSO: 'Staff accounts must sign in with your school Google or Microsoft account.',
 });
+
+const SSO_PROVIDERS = ['google.com', 'microsoft.com'];
+const STAFF_ROLES = ['teacher', 'admin'];
 
 /** Map a decoded Firebase ID token to our identity shape (pure; exported for tests). */
 export function identityFromDecoded(decoded) {
@@ -23,6 +30,7 @@ export function identityFromDecoded(decoded) {
     picture: decoded.picture || '',
     emailVerified: decoded.email_verified === true,
     signInProvider: decoded.firebase?.sign_in_provider || '',
+    secondFactor: decoded.firebase?.sign_in_second_factor || '',
     exp: typeof decoded.exp === 'number' ? decoded.exp : undefined,
   };
 }
@@ -41,17 +49,27 @@ function demoIdentity(token) {
  *  - A demo token "demo:<email>" - ONLY accepted when DEMO_MODE=true.
  * Throws HttpError(401) on failure. Shared by HTTP and Socket.IO.
  */
-export async function verifyToken(token) {
+const verifyWithFirebase = async (token, checkRevoked) => identityFromDecoded(await firebaseAuth().verifyIdToken(token, checkRevoked));
+const cachedVerify = createCachedVerifier(verifyWithFirebase);
+
+export async function verifyToken(token, { forceRevocationCheck = false } = {}) {
   if (!token || typeof token !== 'string') throw httpError(401, 'Missing Authorization bearer token.');
   if (token.startsWith('demo:')) return demoIdentity(token);
   if (!isFirebaseReady()) {
     throw httpError(401, 'Firebase is not configured on the server. Set FIREBASE_* env vars or enable DEMO_MODE.');
   }
   try {
-    return identityFromDecoded(await admin.auth().verifyIdToken(token, true));
+    return await cachedVerify(token, { forceRevocationCheck });
   } catch {
     throw httpError(401, 'Invalid or expired authentication token.');
   }
+}
+
+/** Staff must use district SSO (or Firebase MFA) when STAFF_SSO_REQUIRED=true (pure; exported for tests). */
+export function staffSignInProblem(user, identity, required = env.staffSsoRequired) {
+  if (!required || identity.demo || !STAFF_ROLES.includes(user.role)) return null;
+  if (SSO_PROVIDERS.includes(identity.signInProvider) || identity.secondFactor) return null;
+  return AUTH_MESSAGES.STAFF_SSO;
 }
 
 /**
@@ -74,7 +92,7 @@ async function findUserFor(identity) {
 
 async function provisionFor(identity) {
   if (!identity.demo && !identity.emailVerified) {
-    if (await canProvision()) throw httpError(403, AUTH_MESSAGES.VERIFY_EMAIL);
+    if (await canProvision(identity)) throw httpError(403, AUTH_MESSAGES.VERIFY_EMAIL);
     return null;
   }
   return provisionUser(identity);
@@ -113,8 +131,10 @@ async function touchLogin(user, identity) {
 export async function resolveUser(identity, { provision = true, allowPending = false } = {}) {
   const found = await findUserFor(identity);
   const user = found || (provision ? await provisionFor(identity) : null);
-  if (!user) throw httpError(403, AUTH_MESSAGES.NO_ACCOUNT);
+  if (!user) throw httpError(403, (await User.estimatedDocumentCount()) === 0 ? AUTH_MESSAGES.NOT_SET_UP : AUTH_MESSAGES.NO_ACCOUNT);
   assertUsable(user, allowPending);
+  const sso = staffSignInProblem(user, identity);
+  if (sso) throw httpError(403, sso);
   await touchLogin(user, identity);
   return user;
 }
@@ -137,5 +157,7 @@ export const loadUserAllowingPending = asyncHandler(async (req, _res, next) => {
   next();
 });
 
-// Convenience: authenticate + loadUser in one (idempotent if applied twice).
-export const requireAuth = [authenticate, loadUser];
+// Convenience: authenticate + per-user rate limit + loadUser (idempotent if applied twice).
+export const requireAuth = [authenticate, userLimiter, loadUser];
+// Same, but a pending self-signup gets through (GET /auth/me, deletion request).
+export const requireAuthAllowingPending = [authenticate, userLimiter, loadUserAllowingPending];

@@ -1,13 +1,13 @@
-import { el, icon, spinner, empty } from '../ui.js';
+import { el, spinner, empty } from '../ui.js';
 import { api } from '../api.js';
 
 const stat = (ic, tone, value, label, hint) => el('div', { class: 'card stat' }, [
-  el('div', { class: 'stat__ico ' + (tone || ''), html: icon(ic, 22) }),
+  el('div', { class: 'stat__ico ' + (tone || ''), icon: [ic, 22] }),
   el('div', {}, [el('b', { text: String(value ?? 0) }), el('span', { text: label }), hint ? el('div', { class: 'helper', style: 'font-size:12px', text: hint }) : null]),
 ]);
 
 const action = (to, ic, title, sub) => el('a', { href: '#' + to, class: 'action' }, [
-  el('div', { class: 'action__ico', html: icon(ic, 20) }),
+  el('div', { class: 'action__ico', icon: [ic, 20] }),
   el('div', {}, [el('b', { text: title }), el('span', { text: sub })]),
 ]);
 

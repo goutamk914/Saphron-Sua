@@ -25,6 +25,9 @@ const safetyAlertSchema = new Schema(
     message: { type: Schema.Types.ObjectId, ref: 'Message', required: true, index: true },
     conversation: { type: Schema.Types.ObjectId, ref: 'Conversation', required: true },
     student: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Set when the flagged message was written by an ADULT to a student (grooming etc.).
+    // That adult never sees the alert (services/safetyScope.js) and is never notified.
+    subjectAdult: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     severity: { type: String, enum: SEVERITIES, required: true },
     score: { type: Number, default: 0 },
     escalate: { type: Boolean, default: false },
@@ -43,7 +46,9 @@ const safetyAlertSchema = new Schema(
     emailSuppressed: { type: Boolean, default: false },
     reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     reviewedAt: { type: Date },
+    // Staff free text about a child: encrypted at rest (AAD safetyalerts.note).
     note: { type: String, default: '' },
+    noteEncrypted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

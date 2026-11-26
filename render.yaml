@@ -1,29 +1,64 @@
 # Render Blueprint for the Saphron Sua backend API.
 # In Render: New + > Blueprint, point it at this repo, and it reads this file.
+# Secrets are `sync: false`: Render asks for them once and never stores them in git.
 services:
   - type: web
     name: saphron-sua-api
     runtime: node
+    # Free instances sleep, restart at will and block outbound SMTP (use RESEND_API_KEY for
+    # email). Move to a paid plan before real students use the product (docs/SECURITY_PLAN.md 7.2).
     plan: free
     rootDir: server
-    buildCommand: npm install
-    startCommand: npm start
+    # Reproducible, production-only install from the lockfile (no devDependencies such as
+    # mongodb-memory-server, whose postinstall downloads a mongod binary).
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/index.js
+    # /api/health answers 200 while the DB is connected and during the first 60 s after boot
+    # (db: "connecting"), then 503 while MongoDB is unreachable so Render stops routing to it.
     healthCheckPath: /api/health
     envVars:
-      # NODE_ENV=production turns on boot guards: the server exits if DEMO_MODE=true
-      # or FIELD_ENCRYPTION_KEY is missing/invalid. Keep DEMO_MODE "false".
+      # NODE_ENV=production turns on boot guards: the server exits on DEMO_MODE=true, a missing
+      # or invalid FIELD_ENCRYPTION_KEY(S), missing MONGODB_URI / Firebase credentials,
+      # CLIENT_ORIGIN "*"/localhost/http, or a non-https APP_URL.
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
       - key: DEMO_MODE
         value: "false"
+      - key: ALLOW_SELF_SIGNUP
+        value: "false"
+      # Render has exactly one proxy hop in front of the service. Raise only if a CDN is added.
+      - key: TRUST_PROXY
+        value: "1"
+      # Keep "false" until every teacher/admin signs in with Google/Microsoft SSO.
+      - key: STAFF_SSO_REQUIRED
+        value: "false"
+      # full = flagged message + context in safety emails (product owner's choice); summary = labels + link only.
+      - key: SAFETY_EMAIL_DETAIL
+        value: full
       - key: PORT
         value: "10000"
       - key: MONGODB_URI
         sync: false
+      # Exact https origin(s), comma separated, e.g. https://saphron-sua.onrender.com
       - key: CLIENT_ORIGIN
         sync: false
-      # Required: 64 hex chars (see server/.env.example), never the all-zero placeholder.
+      # Public https base URL used in email links.
+      - key: APP_URL
+        sync: false
+      # Only these verified emails may claim an EMPTY database as the first admin.
+      - key: BOOTSTRAP_ADMIN_EMAILS
+        sync: false
+      # 64 hex chars. For rotation use FIELD_ENCRYPTION_KEYS="k2:<hex>,k1:<hex>" (first = active).
       - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: FIELD_ENCRYPTION_KEYS
+        sync: false
+      # HMAC salt for IP hashes in the audit log (any long random string).
+      - key: AUDIT_SALT
         sync: false
       - key: FIREBASE_PROJECT_ID
         sync: false
@@ -31,7 +66,13 @@ services:
         sync: false
       - key: FIREBASE_PRIVATE_KEY
         sync: false
-      # ---- Optional: email (safety alerts, notification emails) ----
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      # ---- Email: RESEND_API_KEY (HTTPS, works on the free plan) or SMTP_* (paid plans) ----
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -40,12 +81,7 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
-      - key: MAIL_FROM
-        sync: false
-      # Public base URL used for links in emails, e.g. https://saphron-sua-api.onrender.com
-      - key: APP_URL
-        sync: false
-      # ---- Optional: web push (generate with `npx web-push generate-vapid-keys`) ----
+      # ---- Web push (generate with `npx web-push generate-vapid-keys`) ----
       - key: VAPID_PUBLIC_KEY
         sync: false
       - key: VAPID_PRIVATE_KEY

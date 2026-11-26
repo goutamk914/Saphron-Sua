@@ -1,7 +1,9 @@
 import SafetyAlert, { ALERT_STATUSES } from '../models/SafetyAlert.js';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { LIMITS, assertId, optionalText } from '../utils/validate.js';
-import { decrypt } from '../utils/crypto.js';
+import { encrypt, decrypt, AAD } from '../utils/crypto.js';
+import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
+import { withSafePhoto } from '../utils/profile.js';
 import { alertScopeFilter } from '../services/safetyScope.js';
 import { analyzeMessage } from '../utils/safety/index.js';
 
@@ -10,7 +12,7 @@ const STUDENT_FIELDS = 'displayName gradeLevel classroom photoURL';
 
 function parseContext(alert) {
   try {
-    const raw = decrypt(alert.context, alert.contextEncrypted);
+    const raw = decrypt(alert.context, alert.contextEncrypted, AAD.ALERT_CONTEXT);
     const parsed = JSON.parse(raw || '[]');
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -26,14 +28,15 @@ const shapeAlert = (a) => ({
   escalate: a.escalate,
   categories: a.categories || [],
   summary: a.summary,
-  excerpt: decrypt(a.excerpt, a.excerptEncrypted),
-  student: a.student,
+  excerpt: decrypt(a.excerpt, a.excerptEncrypted, AAD.ALERT_EXCERPT),
+  student: withSafePhoto(a.student),
+  subjectAdult: a.subjectAdult ? String(a.subjectAdult._id ?? a.subjectAdult) : null,
   conversation: String(a.conversation),
   message: String(a.message),
   notifiedCount: (a.notified || []).length,
   reviewedBy: a.reviewedBy || null,
   reviewedAt: a.reviewedAt || null,
-  note: a.note || '',
+  note: decrypt(a.note || '', a.noteEncrypted, AAD.ALERT_NOTE) || '',
   createdAt: a.createdAt,
 });
 
@@ -53,6 +56,10 @@ export const listAlerts = asyncHandler(async (req, res) => {
   const filter = status ? { $and: [scope, { status }] } : scope;
   const alerts = await SafetyAlert.find(filter).sort({ createdAt: -1 }).limit(LIST_MAX)
     .populate('student', STUDENT_FIELDS).populate('reviewedBy', 'displayName role').lean();
+  await recordAudit(req, {
+    action: AUDIT_ACTIONS.SAFETY_ALERTS_LIST, targetType: 'SafetyAlert',
+    studentIds: alerts.map((a) => a.student?._id ?? a.student), meta: { count: alerts.length, status: status || 'all' },
+  });
   res.json({ alerts: alerts.map(shapeAlert) });
 });
 
@@ -69,6 +76,7 @@ function withMatches(shaped) {
 // GET /api/safety/alerts/:id
 export const getAlert = asyncHandler(async (req, res) => {
   const alert = await loadScopedAlert(req.user, req.params.id);
+  await recordAudit(req, { action: AUDIT_ACTIONS.SAFETY_ALERT_READ, targetType: 'SafetyAlert', targetId: alert._id, studentIds: [alert.student?._id] });
   res.json({ alert: withMatches(shapeAlert(alert)), context: parseContext(alert) });
 });
 
@@ -78,8 +86,10 @@ export const updateAlert = asyncHandler(async (req, res) => {
   if (!ALERT_STATUSES.includes(status)) throw httpError(400, `status must be one of ${ALERT_STATUSES.join(', ')}.`);
   const note = optionalText(req.body?.note, 'note', LIMITS.NOTE_MAX);
   const alert = await loadScopedAlert(req.user, req.params.id);
+  const stored = note === undefined ? null : encrypt(note, AAD.ALERT_NOTE);
   await SafetyAlert.updateOne({ _id: alert._id }, {
-    $set: { status, reviewedBy: req.user._id, reviewedAt: new Date(), ...(note !== undefined ? { note } : {}) },
+    $set: { status, reviewedBy: req.user._id, reviewedAt: new Date(), ...(stored ? { note: stored.value, noteEncrypted: stored.encrypted } : {}) },
   });
+  await recordAudit(req, { action: AUDIT_ACTIONS.SAFETY_ALERT_UPDATE, targetType: 'SafetyAlert', targetId: alert._id, studentIds: [alert.student?._id], meta: { status } });
   res.json({ alert: shapeAlert(await loadScopedAlert(req.user, alert._id)) });
 });

@@ -1,6 +1,6 @@
 // Thread pane: live append, typing indicator, "Seen" receipts, optimistic send, scroll-up pagination.
-import { el, icon, spinner, empty, errorBox, toast } from '../../ui.js';
-import { api } from '../../api.js';
+import { el, setIcon, spinner, empty, errorBox, toast } from '../../ui.js';
+import { api, seg } from '../../api.js';
 import { navigate } from '../../router.js';
 import { emit, request, isConnected, on } from '../../realtime.js';
 import { setting } from '../../settingsStore.js';
@@ -8,6 +8,7 @@ import { refreshCounts } from '../../notifier.js';
 import { convTitle, convAvatar } from './list.js';
 import { messageNode, typingNode, seenNode, senderId } from './bubbles.js';
 import { openGroupInfo } from './groupInfo.js';
+import { askReason } from '../reasonPrompt.js';
 
 const PAGE = 50;
 const TYPING_THROTTLE_MS = 2000;
@@ -15,6 +16,9 @@ const TYPING_IDLE_MS = 4000;
 const TYPING_TTL_MS = 6000;
 const NEAR_BOTTOM_PX = 120;
 const LOAD_OLDER_PX = 60;
+// Admins opening a conversation they are not in must give a reason (server minimum, audit-logged).
+const ACCESS_REASON_MIN = 10;
+const HEADER_SAFE_RX = /^[\x20-\x7e]+$/;
 
 const newClientId = () => 'c_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -43,6 +47,28 @@ export function createThread({ me, list }) {
   const root = el('section', { class: 'msg__thread', 'aria-label': 'Conversation' });
   let s = null; // per-open state
   const typingEm = typingEmitter(() => s?.id);
+  const accessReasons = new Map(); // conversationId -> reason given this session
+
+  /** GET a conversation page, adding the admin access reason when one was given. */
+  function fetchConversation(id, query) {
+    const reason = accessReasons.get(id);
+    const path = `/messages/conversations/${seg(id)}?${query}`;
+    if (!reason) return api.get(path);
+    // Headers must be Latin-1; fall back to the query parameter for other characters.
+    if (HEADER_SAFE_RX.test(reason)) return api.get(path, { 'X-Access-Reason': reason });
+    return api.get(`${path}&reason=${encodeURIComponent(reason)}`);
+  }
+
+  function requestAccessReason(id) {
+    askReason({
+      title: 'Reason needed to open this conversation',
+      intro: 'You are not a participant in this conversation. Your reason is recorded in the audit log along with this access.',
+      confirmLabel: 'Open conversation',
+      min: ACCESS_REASON_MIN,
+      placeholder: 'e.g. Reviewing a safety report about this chat',
+      onSubmit: async (reason) => { accessReasons.set(id, reason); if (s?.id === id) { s = null; open(id); } },
+    });
+  }
 
   function placeholder() {
     root.replaceChildren(el('div', { class: 'thread__placeholder' }, empty('Select a conversation', 'Pick a chat on the left, or start a new one.')));
@@ -54,14 +80,14 @@ export function createThread({ me, list }) {
     const role = others[0]?.role || '';
     const sub = isGroup ? `${(conv.participants || []).length} members` : role.charAt(0).toUpperCase() + role.slice(1);
     s.presenceEl = el('span', { class: 'presence', hidden: true, text: 'Online' });
-    const muteBtn = el('button', { class: 'iconbtn', 'aria-pressed': String(Boolean(conv.muted)), 'aria-label': conv.muted ? 'Unmute conversation' : 'Mute conversation', html: icon(conv.muted ? 'bellOff' : 'bell'), onclick: () => toggleMute(muteBtn) });
+    const muteBtn = el('button', { class: 'iconbtn', 'aria-pressed': String(Boolean(conv.muted)), 'aria-label': conv.muted ? 'Unmute conversation' : 'Mute conversation', icon: conv.muted ? 'bellOff' : 'bell', onclick: () => toggleMute(muteBtn) });
     return el('div', { class: 'thread__head' }, [
-      el('button', { class: 'iconbtn thread__back', 'aria-label': 'Back to conversations', html: icon('back'), onclick: () => navigate('/messages') }),
+      el('button', { class: 'iconbtn thread__back', 'aria-label': 'Back to conversations', icon: 'back', onclick: () => navigate('/messages') }),
       convAvatar(conv, me, 40),
       el('div', { class: 'thread__title' }, [el('b', { text: convTitle(conv, me) }), el('small', { class: 'helper' }, [sub, s.presenceEl])]),
       el('div', { class: 'thread__actions' }, [
         muteBtn,
-        isGroup ? el('button', { class: 'iconbtn', 'aria-label': 'Group info', html: icon('info'), onclick: openInfo }) : null,
+        isGroup ? el('button', { class: 'iconbtn', 'aria-label': 'Group info', icon: 'info', onclick: openInfo }) : null,
       ]),
     ]);
   }
@@ -69,9 +95,9 @@ export function createThread({ me, list }) {
   async function toggleMute(btn) {
     const muted = !s.conv.muted;
     try {
-      await api.post(`/messages/conversations/${s.id}/mute`, { muted });
+      await api.post(`/messages/conversations/${seg(s.id)}/mute`, { muted });
       s.conv = { ...s.conv, muted };
-      btn.innerHTML = icon(muted ? 'bellOff' : 'bell');
+      setIcon(btn, muted ? 'bellOff' : 'bell');
       btn.setAttribute('aria-pressed', String(muted));
       btn.setAttribute('aria-label', muted ? 'Unmute conversation' : 'Mute conversation');
       list.patch(s.id, { muted });
@@ -133,7 +159,7 @@ export function createThread({ me, list }) {
   // ---------- sending ----------
   async function deliver(entry) {
     try {
-      const { message } = await api.post(`/messages/conversations/${s.id}/messages`, { body: entry.msg.body, clientId: entry.msg.clientId });
+      const { message } = await api.post(`/messages/conversations/${seg(s.id)}/messages`, { body: entry.msg.body, clientId: entry.msg.clientId });
       if (!s) return;
       const already = s.entries.some((e) => e.msg._id === message._id && e.msg.clientId !== entry.msg.clientId);
       if (already) { s.entries = s.entries.filter((e) => e.msg.clientId !== entry.msg.clientId); renderAll(); return; }
@@ -167,7 +193,7 @@ export function createThread({ me, list }) {
     s.input.addEventListener('blur', () => typingEm.stop());
     s.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     return el('div', {}, [
-      el('div', { class: 'compose' }, [s.input, el('button', { class: 'btn btn--primary compose__send', 'aria-label': 'Send', html: icon('send', 16), onclick: send })]),
+      el('div', { class: 'compose' }, [s.input, el('button', { class: 'btn btn--primary compose__send', 'aria-label': 'Send', icon: ['send', 16], onclick: send })]),
     ]);
   }
 
@@ -178,7 +204,7 @@ export function createThread({ me, list }) {
     const oldest = s.entries.find((e) => e.msg.createdAt)?.msg.createdAt;
     const id = s.id;
     try {
-      const d = await api.get(`/messages/conversations/${id}?before=${encodeURIComponent(oldest)}&limit=${PAGE}`);
+      const d = await fetchConversation(id, `before=${encodeURIComponent(oldest)}&limit=${PAGE}`);
       if (!s || s.id !== id) return;
       const prevHeight = s.scroller.scrollHeight;
       s.entries = [...(d.messages || []).map((msg) => ({ msg, status: 'sent' })), ...s.entries];
@@ -192,7 +218,7 @@ export function createThread({ me, list }) {
   function markRead() {
     if (!s || document.hidden) return;
     if (isConnected()) emit('read', { conversationId: s.id });
-    else api.post(`/messages/conversations/${s.id}/read`).catch(() => {});
+    else api.post(`/messages/conversations/${seg(s.id)}/read`).catch(() => {});
     list.patch(s.id, { unreadCount: 0 });
     refreshCounts(['messages', 'notifications']);
   }
@@ -225,14 +251,21 @@ export function createThread({ me, list }) {
     s = { id, entries: [], typers: new Map() };
     root.replaceChildren(spinner('Loading messages'));
     try {
-      const d = await api.get(`/messages/conversations/${id}?limit=${PAGE}`);
+      const d = await fetchConversation(id, `limit=${PAGE}`);
       if (s?.id !== id) return;
       build(d.conversation, d.messages || [], Boolean(d.hasMore));
       list.patch(id, { unreadCount: 0 });
       refreshCounts(['messages', 'notifications']);
     } catch (e) {
       if (s?.id !== id) return;
-      root.replaceChildren(el('div', { class: 'thread__placeholder' }, [errorBox(e.message), el('button', { class: 'btn btn--ghost btn--sm', text: 'Back to messages', onclick: () => navigate('/messages') })]));
+      const needsReason = Boolean(e.data?.reasonRequired);
+      if (needsReason) accessReasons.delete(id);
+      root.replaceChildren(el('div', { class: 'thread__placeholder' }, [
+        errorBox(needsReason ? 'You are not a participant in this conversation. Opening it requires a reason, which is recorded in the audit log.' : e.message),
+        needsReason ? el('button', { class: 'btn btn--primary btn--sm', text: 'Give a reason and open', onclick: () => requestAccessReason(id) }) : null,
+        el('button', { class: 'btn btn--ghost btn--sm', text: 'Back to messages', onclick: () => navigate('/messages') }),
+      ]));
+      if (needsReason) requestAccessReason(id);
     }
   }
 

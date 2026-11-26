@@ -4,7 +4,8 @@ import User, { ROLES } from '../models/User.js';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { LIMITS, requireText, optionalText, toIdList, parseLimit, parseBefore, sameId } from '../utils/validate.js';
 import { schoolForRequest } from '../services/orgContext.js';
-import { classroomIdsFor, resolveAudienceIds, PTA_DEFAULT_ROLES } from '../services/channelService.js';
+import { classroomIdsFor, resolveAudienceIds, PTA_DEFAULT_ROLES, audienceIncludesStudents } from '../services/channelService.js';
+import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
 import { listChannelsFor, loadReadableChannel } from '../services/channelAccess.js';
 import { shapeConversation } from '../services/messaging/shape.js';
 import { findConversation } from '../services/messaging/access.js';
@@ -51,10 +52,24 @@ async function assertMayManage(me, classrooms) {
   }
 }
 
-async function assertManagersExist(ids) {
-  if (!ids?.length) return;
-  const count = await User.countDocuments({ _id: { $in: ids }, isActive: true });
-  if (count !== ids.length) throw httpError(400, 'One or more managers were not found.');
+const STAFF_ROLES = ['teacher', 'admin'];
+
+/**
+ * Managers must exist. For a teacher-managed channel whose audience includes students,
+ * managers must be staff and the posting policy may not be "everyone" (no family-to-
+ * other-families'-children channel). Admins may grant it deliberately.
+ */
+async function assertChannelSafety(me, { managerIds, postingPolicy, roles }) {
+  const studentAudience = audienceIncludesStudents(roles);
+  if (me.role !== 'admin' && studentAudience && postingPolicy === 'everyone') {
+    throw httpError(403, 'Only an admin can let everyone post in a channel that students read.');
+  }
+  if (!managerIds?.length) return;
+  const managers = await User.find({ _id: { $in: managerIds }, isActive: true }).select('role').lean();
+  if (managers.length !== managerIds.length) throw httpError(400, 'One or more managers were not found.');
+  if (me.role !== 'admin' && studentAudience && managers.some((m) => !STAFF_ROLES.includes(m.role))) {
+    throw httpError(400, 'Managers of a channel that students read must be teachers or admins.');
+  }
 }
 
 // GET /api/channels
@@ -67,8 +82,9 @@ export const createChannel = asyncHandler(async (req, res) => {
   const me = req.user;
   const input = parseChannelInput(req.body, { partial: false });
   await assertMayManage(me, input.classrooms);
-  await assertManagersExist(input.managerIds);
   const isPta = input.kind === 'pta';
+  const roles = input.roles || (isPta ? PTA_DEFAULT_ROLES : []);
+  await assertChannelSafety(me, { managerIds: input.managerIds, postingPolicy: input.postingPolicy, roles });
   const school = await schoolForRequest(req);
   const doc = await Conversation.create({
     type: 'channel', school: school?._id, name: input.name, description: input.description || '', createdBy: me._id,
@@ -106,7 +122,11 @@ export const updateChannel = asyncHandler(async (req, res) => {
     if (!sameId(convo.createdBy, me._id)) throw httpError(403, 'Only the channel creator or an admin can edit this channel.');
     await assertMayManage(me, input.classrooms ?? (convo.channel?.audience?.classrooms || []).map(String));
   }
-  await assertManagersExist(input.managerIds);
+  await assertChannelSafety(me, {
+    managerIds: input.managerIds,
+    postingPolicy: input.postingPolicy ?? convo.channel?.postingPolicy,
+    roles: input.roles ?? convo.channel?.audience?.roles,
+  });
   await Conversation.updateOne({ _id: convo._id }, { $set: channelPatch(input) });
   const { convo: updated, canPost } = await loadReadableChannel(convo._id, me);
   res.json({ channel: shapeConversation(updated, me._id, { canPost }) });
@@ -117,6 +137,7 @@ export const deleteChannel = asyncHandler(async (req, res) => {
   const convo = await findConversation(req.params.id, { populate: false });
   if (convo.type !== 'channel') throw httpError(404, 'Channel not found.');
   await Promise.all([Message.deleteMany({ conversation: convo._id }), Conversation.deleteOne({ _id: convo._id })]);
+  await recordAudit(req, { action: AUDIT_ACTIONS.CHANNEL_DELETE, targetType: 'Conversation', targetId: convo._id });
   res.json({ ok: true });
 });
 

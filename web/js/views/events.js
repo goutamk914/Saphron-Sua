@@ -1,5 +1,8 @@
-import { el, icon, spinner, modal, toast } from '../ui.js';
-import { api } from '../api.js';
+import { el, spinner, modal, toast } from '../ui.js';
+import { api, seg } from '../api.js';
+
+const GRID_DAYS = 42;
+const EVENTS_MAX = 200;
 
 export default function eventsView({ profile }) {
   const canCreate = profile.role === 'teacher' || profile.role === 'admin';
@@ -8,7 +11,23 @@ export default function eventsView({ profile }) {
   let cursor = new Date(); cursor.setDate(1);
   let events = [];
 
-  const load = () => api.get('/events').then((d) => { events = d.events; render(); }).catch((e) => grid.replaceChildren(el('div', { class: 'error-box', text: e.message })));
+  let hasMore = false;
+  // The server caps lists (max 200), so load only the 6-week grid currently shown.
+  function gridRange() {
+    const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+    const start = new Date(first); start.setDate(1 - first.getDay());
+    const end = new Date(start); end.setDate(start.getDate() + GRID_DAYS);
+    return { start, end };
+  }
+  let loadSeq = 0;
+  const load = () => {
+    const mySeq = ++loadSeq;
+    const { start, end } = gridRange();
+    const q = new URLSearchParams({ from: start.toISOString(), to: end.toISOString(), limit: String(EVENTS_MAX) });
+    return api.get('/events?' + q.toString()).then((d) => { if (mySeq !== loadSeq) return; events = d.events || []; hasMore = Boolean(d.hasMore); render(); })
+      .catch((e) => grid.replaceChildren(el('div', { class: 'error-box', text: e.message })));
+  };
+  const goMonth = (delta) => { cursor.setMonth(cursor.getMonth() + delta); render(); load(); };
 
   function render() {
     const y = cursor.getFullYear(), mo = cursor.getMonth();
@@ -16,7 +35,7 @@ export default function eventsView({ profile }) {
     const cells = [];
     const byDay = {};
     events.forEach((e) => { const k = new Date(e.startsAt).toDateString(); (byDay[k] = byDay[k] || []).push(e); });
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < GRID_DAYS; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i);
       const out = d.getMonth() !== mo;
       const isToday = d.toDateString() === new Date().toDateString();
@@ -31,21 +50,22 @@ export default function eventsView({ profile }) {
       el('div', { style: 'display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)' }, [
         el('h3', { style: 'font-size:18px', text: cursor.toLocaleString('en', { month: 'long', year: 'numeric' }) }),
         el('div', { style: 'display:flex;gap:6px' }, [
-          el('button', { class: 'iconbtn', html: icon('back'), onclick: () => { cursor.setMonth(mo - 1); render(); } }),
-          el('button', { class: 'btn btn--ghost btn--sm', text: 'Today', onclick: () => { cursor = new Date(); cursor.setDate(1); render(); } }),
-          el('button', { class: 'iconbtn', style: 'transform:scaleX(-1)', html: icon('back'), onclick: () => { cursor.setMonth(mo + 1); render(); } }),
+          el('button', { class: 'iconbtn', icon: 'back', onclick: () => goMonth(-1) }),
+          el('button', { class: 'btn btn--ghost btn--sm', text: 'Today', onclick: () => { cursor = new Date(); cursor.setDate(1); render(); load(); } }),
+          el('button', { class: 'iconbtn', style: 'transform:scaleX(-1)', icon: 'back', onclick: () => goMonth(1) }),
         ]),
       ]),
       el('div', { class: 'cal', style: 'padding:1px' }, [...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => el('div', { class: 'cal__dow', text: d })), ...cells]),
+      hasMore ? el('div', { class: 'helper', style: 'padding:10px 16px', text: 'Showing the first ' + EVENTS_MAX + ' events in this view.' }) : null,
     ]));
   }
 
   function detail(e) {
     const counts = e.rsvpCounts || {};
-    const rsvp = async (status) => { try { await api.post('/events/' + e._id + '/rsvp', { status }); toast('RSVP saved'); load(); m.close(); } catch (err) { toast(err.message, 'err'); } };
+    const rsvp = async (status) => { try { await api.post('/events/' + seg(e._id) + '/rsvp', { status }); toast('RSVP saved'); load(); m.close(); } catch (err) { toast(err.message, 'err'); } };
     const m = modal({ title: e.title, body: [
       el('span', { class: 'chip chip--gold', text: (e.category || '').replace('_', ' ') }),
-      el('div', { class: 'helper', html: icon('calendar', 15) + ' ' + new Date(e.startsAt).toLocaleString('en', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }),
+      el('div', { class: 'helper', icon: ['calendar', 15], text: ' ' + new Date(e.startsAt).toLocaleString('en', { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }),
       e.location ? el('div', { class: 'helper', text: '📍 ' + e.location }) : null,
       e.description ? el('div', { text: e.description }) : null,
       el('div', { class: 'helper', text: `${counts.going || 0} going · ${counts.maybe || 0} maybe` }),
@@ -74,7 +94,7 @@ export default function eventsView({ profile }) {
 
   root.append(el('div', { class: 'page-head' }, [
     el('div', {}, [el('h1', { class: 'display', style: 'font-size:28px', text: 'Events' }), el('p', { text: 'School calendar & RSVPs' })]),
-    canCreate ? el('button', { class: 'btn btn--gold', html: icon('plus', 16) + ' New event', onclick: create }) : null,
+    canCreate ? el('button', { class: 'btn btn--gold', icon: ['plus', 16], text: ' New event', onclick: create }) : null,
   ]), grid);
   load();
   return root;

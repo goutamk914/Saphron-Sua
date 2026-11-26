@@ -2,7 +2,7 @@ import SafetyAlert from '../models/SafetyAlert.js';
 import Message from '../models/Message.js';
 import Classroom from '../models/Classroom.js';
 import User from '../models/User.js';
-import { encrypt, decrypt } from '../utils/crypto.js';
+import { encrypt, decrypt, AAD } from '../utils/crypto.js';
 import { notify } from '../utils/notify.js';
 import { emitToUsers } from '../realtime/bus.js';
 import { loadSchoolFor } from './orgContext.js';
@@ -34,7 +34,7 @@ export async function adminIdsForSchool(schoolId) {
 
 export async function parentIdsForStudent(student) {
   const parents = await User.find({
-    role: 'parent', isActive: true, $or: [{ _id: { $in: student.guardians || [] } }, { children: student._id }],
+    role: 'parent', isActive: true, _id: { $in: student.guardians || [] }, children: student._id,
   }).select('_id').lean();
   return uniq(parents.map((p) => p._id));
 }
@@ -45,7 +45,7 @@ export async function loadContext(conversationId, upTo) {
   return msgs.reverse().map((m) => ({
     _id: idStr(m),
     sender: { _id: idStr(m.sender), displayName: m.sender?.displayName || 'Unknown', role: m.sender?.role },
-    body: decrypt(m.body, m.encrypted),
+    body: decrypt(m.body, m.encrypted, AAD.MESSAGE_BODY),
     createdAt: m.createdAt,
   }));
 }
@@ -75,11 +75,17 @@ async function recipientsFor(student, isLow) {
   return { staff: uniq([...teachers, ...admins]), parents };
 }
 
-async function notifyRecipients({ alert, student, body, context, school, staff, parents, plan }) {
-  const base = {
-    type: 'safety', title: `Safety alert: ${student.displayName}`, body: `Safety alert: ${safeAlertSummary(alert)}`,
-    refModel: 'SafetyAlert', refId: alert._id,
-  };
+/**
+ * Stored + pushed notification for a safety alert: generic, no student name or details
+ * (lock screens, shared devices). Details live behind the authenticated alert/family views.
+ */
+export const safetyNotification = (alert) => ({
+  type: 'safety', title: `Safety alert (${alert.severity})`, body: 'Open Saphron Sua to review.',
+  refModel: 'SafetyAlert', refId: alert._id,
+});
+
+export async function notifyRecipients({ alert, student, body, context, school, staff, parents, plan }) {
+  const base = safetyNotification(alert);
   const emailFor = (audience) => buildSafetyEmail({
     alert, student, flagged: body, context, audience, timeZone: school?.timezone, skipped: plan.skipped,
   });
@@ -91,9 +97,10 @@ async function notifyRecipients({ alert, student, body, context, school, staff, 
   ]);
 }
 
-/** An open alert for the same student + conversation in the last 10 minutes. */
-const findRecentOpenAlert = (student, convo) => SafetyAlert.findOne({
-  student: student._id, conversation: convo._id, status: 'open', createdAt: { $gte: new Date(Date.now() - DEDUPE_MS) },
+/** An open alert for the same student + conversation (+ same adult subject) in the last 10 minutes. */
+export const findRecentOpenAlert = (student, convo, subjectAdult = null) => SafetyAlert.findOne({
+  student: student._id, conversation: convo._id, status: 'open', subjectAdult: subjectAdult ? subjectAdult._id ?? subjectAdult : null,
+  createdAt: { $gte: new Date(Date.now() - DEDUPE_MS) },
 }).sort({ createdAt: -1 }).lean();
 
 /**
@@ -101,24 +108,25 @@ const findRecentOpenAlert = (student, convo) => SafetyAlert.findOne({
  * raises no new category. A different kind of danger (e.g. a weapons threat
  * after a self-harm alert) must always produce its own alert and notifications.
  */
-function isDuplicateOf(recent, result) {
+export function isDuplicateOf(recent, result) {
   if (!recent) return false;
   if (severityRank(result.severity) > severityRank(recent.severity)) return false;
   const known = new Set((recent.categories || []).map((c) => c.id ?? c));
   return result.categories.every((c) => known.has(c.id));
 }
 
-async function refreshContext(alert, context) {
-  const ctx = encrypt(JSON.stringify(context));
+export async function refreshContext(alert, context) {
+  const ctx = encrypt(JSON.stringify(context), AAD.ALERT_CONTEXT);
   await SafetyAlert.updateOne({ _id: alert._id }, { $set: { context: ctx.value, contextEncrypted: ctx.encrypted } });
   return alert;
 }
 
-async function createAlert({ result, message, convo, student, body, school, context, staff, parents, plan }) {
-  const excerpt = encrypt(body);
-  const ctx = encrypt(JSON.stringify(context));
+export async function createAlert({ result, message, convo, student, body, school, context, staff, parents, plan, subjectAdult }) {
+  const excerpt = encrypt(body, AAD.ALERT_EXCERPT);
+  const ctx = encrypt(JSON.stringify(context), AAD.ALERT_CONTEXT);
   const alert = await SafetyAlert.create({
     school: school?._id, message: message._id, conversation: convo._id, student: student._id,
+    ...(subjectAdult ? { subjectAdult: subjectAdult._id ?? subjectAdult } : {}),
     severity: result.severity, score: result.score || 0, escalate: Boolean(result.escalate),
     categories: cleanCategories(result.categories), summary: safeAlertSummary(result),
     excerpt: excerpt.value, excerptEncrypted: excerpt.encrypted, context: ctx.value, contextEncrypted: ctx.encrypted,

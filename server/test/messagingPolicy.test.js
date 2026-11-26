@@ -39,11 +39,16 @@ describe('canDirectMessage', () => {
     assert.equal(canDirectMessage(kid, otherParent).allowed, false);
   });
 
-  test('ownership is recognised from either side of the link', () => {
+  test('ownership needs BOTH sides of the link (a one-sided link is treated as unlinked)', () => {
+    // Arrange
     const kid = mk('student');
     const dad = mk('parent', { children: [kid._id] });
-    assert.equal(isOwnParent(kid, dad), true);
-    assert.equal(canDirectMessage(dad, kid).allowed, true);
+    const linkedKid = { ...kid, guardians: [dad._id] };
+    // Act + Assert
+    assert.equal(isOwnParent(kid, dad), false);
+    assert.equal(canDirectMessage(dad, kid).allowed, false);
+    assert.equal(isOwnParent(linkedKid, dad), true);
+    assert.equal(canDirectMessage(dad, linkedKid).allowed, true);
   });
 
   test('parent may message own child only, never another parent', () => {

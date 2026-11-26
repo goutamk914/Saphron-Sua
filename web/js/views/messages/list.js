@@ -1,5 +1,5 @@
 // Conversation list: live re-sorting, unread counts and "typing…" previews.
-import { el, icon, avatar, spinner, empty, errorBox, timeago } from '../../ui.js';
+import { el, avatar, spinner, empty, errorBox, timeago } from '../../ui.js';
 import { api } from '../../api.js';
 
 const TYPING_TTL_MS = 6000;
@@ -17,13 +17,14 @@ export function convTitle(c, me) {
 
 export function convAvatar(c, me, size) {
   if (c.type === 'group') {
-    const node = el('div', { class: 'avatar avatar--group', 'aria-hidden': 'true', style: `width:${size}px;height:${size}px`, html: icon('users', Math.round(size * 0.45)) });
+    const node = el('div', { class: 'avatar avatar--group', 'aria-hidden': 'true', style: `width:${size}px;height:${size}px`, icon: ['users', Math.round(size * 0.45)] });
     return node;
   }
   if (c.type === 'broadcast' || c.type === 'channel') {
-    return el('div', { class: 'avatar avatar--channel', 'aria-hidden': 'true', style: `width:${size}px;height:${size}px`, html: icon('megaphone', Math.round(size * 0.42)) });
+    return el('div', { class: 'avatar avatar--channel', 'aria-hidden': 'true', style: `width:${size}px;height:${size}px`, icon: ['megaphone', Math.round(size * 0.42)] });
   }
-  return avatar(convTitle(c, me), size);
+  const others = c.others?.length ? c.others : (c.participants || []).filter((p) => idOf(p) !== me._id);
+  return avatar(convTitle(c, me), size, others.length === 1 ? others[0]?.photoURL : null);
 }
 
 export function typingLabel(names, isGroup) {
@@ -56,7 +57,7 @@ export function createConversationList({ me, getActiveId }) {
       el('div', { class: 'conv__main' }, [
         el('div', { class: 'conv__name' }, [
           el('span', { text: convTitle(c, me) }),
-          c.muted ? el('span', { class: 'conv__muted', title: 'Muted', html: icon('bellOff', 13) }) : null,
+          c.muted ? el('span', { class: 'conv__muted', title: 'Muted', icon: ['bellOff', 13] }) : null,
         ]),
         el('div', { class: 'conv__prev' + (names.length ? ' is-typing' : '') + (unread ? ' unread' : ''), text: preview }),
       ]),

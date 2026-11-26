@@ -1,6 +1,6 @@
 // Announcement channels (Instagram broadcast-channel feel): channel rail + post feed.
-import { el, icon, spinner, empty, errorBox, toast, pageHead, onUnmount, setUpdater, timeago } from '../ui.js';
-import { api } from '../api.js';
+import { el, spinner, empty, errorBox, toast, pageHead, onUnmount, setUpdater, timeago } from '../ui.js';
+import { api, seg } from '../api.js';
 import { navigate } from '../router.js';
 import { on } from '../realtime.js';
 import { openChannelModal } from './channelModal.js';
@@ -11,7 +11,7 @@ const POLICY_LABEL = { admins: 'Only admins can post here', managers: 'Only chan
 
 function channelChip(c, active) {
   return el('a', { href: '#/announcements/' + c._id, class: 'chan' + (active ? ' active' : ''), 'aria-current': active ? 'page' : null }, [
-    el('span', { class: 'chan__ring' + (c.unreadCount ? ' has-new' : '') }, el('span', { class: 'chan__av', 'aria-hidden': 'true', html: icon('megaphone', 20) })),
+    el('span', { class: 'chan__ring' + (c.unreadCount ? ' has-new' : '') }, el('span', { class: 'chan__av', 'aria-hidden': 'true', icon: ['megaphone', 20] })),
     el('span', { class: 'chan__main' }, [
       el('b', { class: 'chan__name', text: c.name || 'Channel' }),
       el('small', { class: 'chan__prev', text: c.lastMessagePreview || KIND_LABEL[c.channel?.kind] || 'Channel' }),
@@ -42,15 +42,15 @@ export default function announcementsView({ params, profile }) {
   const renderRail = () => rail.replaceChildren(...(channels.length ? channels.map((c) => channelChip(c, c._id === activeId)) : [empty('No channels yet', canCreate ? 'Create the first channel.' : 'Your school has not created any channels yet.')]));
 
   function composer(channel) {
-    if (!channel.canPost) return el('div', { class: 'chan-readonly', role: 'note' }, [el('span', { 'aria-hidden': 'true', html: icon('lock', 14) }), el('span', { text: POLICY_LABEL[channel.channel?.postingPolicy] || 'Read-only channel' })]);
+    if (!channel.canPost) return el('div', { class: 'chan-readonly', role: 'note' }, [el('span', { 'aria-hidden': 'true', icon: ['lock', 14] }), el('span', { text: POLICY_LABEL[channel.channel?.postingPolicy] || 'Read-only channel' })]);
     const input = el('textarea', { class: 'textarea', rows: '2', 'aria-label': 'Write an announcement', placeholder: 'Share an update with this channel…' });
-    const btn = el('button', { class: 'btn btn--primary' }, [el('span', { 'aria-hidden': 'true', html: icon('send', 15) }), 'Post']);
+    const btn = el('button', { class: 'btn btn--primary' }, [el('span', { 'aria-hidden': 'true', icon: ['send', 15] }), 'Post']);
     btn.addEventListener('click', async () => {
       const body = input.value.trim();
       if (!body) return;
       btn.disabled = true;
       try {
-        const { post } = await api.post(`/channels/${channel._id}/posts`, { body });
+        const { post } = await api.post(`/channels/${seg(channel._id)}/posts`, { body });
         input.value = '';
         addPost(post);
       } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; }
@@ -62,19 +62,19 @@ export default function announcementsView({ params, profile }) {
     const isAdmin = profile.role === 'admin';
     const canEdit = isAdmin || channel.createdBy === profile._id;
     return el('div', { class: 'chan-feed__head' }, [
-      el('button', { class: 'iconbtn chan-back', 'aria-label': 'Back to channels', html: icon('back'), onclick: () => navigate('/announcements') }),
+      el('button', { class: 'iconbtn chan-back', 'aria-label': 'Back to channels', icon: 'back', onclick: () => navigate('/announcements') }),
       el('div', { class: 'chan-feed__title' }, [
         el('h2', { text: channel.name }),
         el('small', { class: 'helper', text: [KIND_LABEL[channel.channel?.kind], channel.description].filter(Boolean).join(' · ') }),
       ]),
       canEdit ? el('button', { class: 'btn btn--ghost btn--sm', text: 'Edit', onclick: () => openChannelModal({ profile, channel, onSaved: (c) => { loadChannels(); if (c) openFeed(c._id, true); } }) }) : null,
-      isAdmin ? el('button', { class: 'iconbtn', 'aria-label': 'Delete channel', html: icon('trash'), onclick: () => removeChannel(channel) }) : null,
+      isAdmin ? el('button', { class: 'iconbtn', 'aria-label': 'Delete channel', icon: 'trash', onclick: () => removeChannel(channel) }) : null,
     ]);
   }
 
   async function removeChannel(channel) {
     if (!window.confirm(`Delete "${channel.name}"? Its posts will be removed for everyone.`)) return;
-    try { await api.del('/channels/' + channel._id); toast('Channel deleted'); navigate('/announcements'); loadChannels(); }
+    try { await api.del('/channels/' + seg(channel._id)); toast('Channel deleted'); navigate('/announcements'); loadChannels(); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -97,7 +97,7 @@ export default function announcementsView({ params, profile }) {
     if (!force && feed?.id === id) return;
     pane.replaceChildren(spinner('Loading posts'));
     try {
-      const d = await api.get(`/channels/${id}/posts?limit=${PAGE}`);
+      const d = await api.get(`/channels/${seg(id)}/posts?limit=${PAGE}`);
       if (activeId !== id) return;
       feed = { id, channel: d.channel, posts: oldestFirst(d.posts || []), hasMore: Boolean(d.hasMore) };
       renderFeed();
@@ -110,7 +110,7 @@ export default function announcementsView({ params, profile }) {
     const before = feed?.posts[0]?.createdAt;
     if (!before) return;
     try {
-      const d = await api.get(`/channels/${feed.id}/posts?before=${encodeURIComponent(before)}&limit=${PAGE}`);
+      const d = await api.get(`/channels/${seg(feed.id)}/posts?before=${encodeURIComponent(before)}&limit=${PAGE}`);
       feed = { ...feed, posts: oldestFirst([...(d.posts || []), ...feed.posts]), hasMore: Boolean(d.hasMore) };
       renderFeed();
     } catch (e) { toast(e.message, 'err'); }
@@ -132,7 +132,7 @@ export default function announcementsView({ params, profile }) {
     } catch (e) { rail.replaceChildren(errorBox(e.message)); }
   }
 
-  const newBtn = canCreate ? el('button', { class: 'btn btn--primary', onclick: () => openChannelModal({ profile, onSaved: (c) => { loadChannels(); if (c) navigate('/announcements/' + c._id); } }) }, [el('span', { 'aria-hidden': 'true', html: icon('plus', 16) }), 'New channel']) : null;
+  const newBtn = canCreate ? el('button', { class: 'btn btn--primary', onclick: () => openChannelModal({ profile, onSaved: (c) => { loadChannels(); if (c) navigate('/announcements/' + c._id); } }) }, [el('span', { 'aria-hidden': 'true', icon: ['plus', 16] }), 'New channel']) : null;
   const root = el('div', { class: 'chanpage' }, [pageHead('Announcements', 'News from your school, PTA and classes', newBtn ? [newBtn] : null), el('div', { class: 'chan-layout' }, [rail, pane])]);
 
   const offs = [

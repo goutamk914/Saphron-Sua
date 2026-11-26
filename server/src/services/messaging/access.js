@@ -5,6 +5,7 @@ import { assertId, idIn } from '../../utils/validate.js';
 import { effectiveSettings } from '../../utils/settings.js';
 import { canDirectMessage } from '../../utils/messagingPolicy.js';
 import { PARTICIPANT_FIELDS } from './shape.js';
+import { studentIdsForTeacher } from '../safetyScope.js';
 
 export const POLICY_USER_FIELDS = 'displayName role school children guardians classroom isActive settings parentControls photoURL gradeLevel';
 export const CHAT_TYPES = ['dm', 'group'];
@@ -28,9 +29,19 @@ export async function loadMemberConversation(id, user) {
 
 export const disabledOf = (user, school) => effectiveSettings(user, school).disabled;
 
+/**
+ * Extra policy context for a sender: under the school's default "own_classrooms" scope a
+ * teacher may DM only students in their classrooms. Admins are unrestricted.
+ * @returns {Promise<{ teacherStudentIds?: string[] }>}
+ */
+export async function policyContextFor(user, school) {
+  if (user.role !== 'teacher' || (school?.staffStudentScope || 'own_classrooms') !== 'own_classrooms') return {};
+  return { teacherStudentIds: await studentIdsForTeacher(user) };
+}
+
 /** Throws 403 unless `from` may DM `to` under school policy and parent controls. */
-export function assertCanDirectMessage(from, to, school) {
-  const res = canDirectMessage(from, to, { fromDisabled: disabledOf(from, school), toDisabled: disabledOf(to, school) });
+export function assertCanDirectMessage(from, to, school, extra = {}) {
+  const res = canDirectMessage(from, to, { ...extra, fromDisabled: disabledOf(from, school), toDisabled: disabledOf(to, school) });
   if (!res.allowed) throw httpError(403, res.reason);
 }
 

@@ -1,4 +1,4 @@
-import { el, icon, spinner, empty, modal, toast } from '../ui.js';
+import { el, spinner, empty, modal, toast } from '../ui.js';
 import { api } from '../api.js';
 
 export default function rewardsView({ profile }) {
@@ -9,12 +9,12 @@ export default function rewardsView({ profile }) {
 
   const load = () => api.get('/rewards').then((d) => {
     const hero = isStudent ? el('div', { class: 'card', style: 'display:flex;gap:16px;align-items:center;margin-bottom:16px;background:linear-gradient(120deg,rgba(250,199,39,.18),rgba(255,81,79,.14))' }, [
-      el('div', { class: 'badge-ico', style: 'width:60px;height:60px', html: icon('trophy', 28) }),
+      el('div', { class: 'badge-ico', style: 'width:60px;height:60px', icon: ['trophy', 28] }),
       el('div', {}, [el('b', { style: 'font-size:22px', text: d.totalPoints + ' star points' }), el('div', { class: 'helper', text: d.rewards.length + ' badges earned. Amazing!' })]),
     ]) : null;
     const gridEl = d.rewards.length === 0 ? empty('No badges yet', isStudent ? 'Keep being awesome!' : 'Awarded badges appear here.')
       : el('div', { class: 'grid grid--3' }, d.rewards.map((r) => el('div', { class: 'card badge-card' }, [
-        el('div', { class: 'badge-ico', html: icon('award', 30) }),
+        el('div', { class: 'badge-ico', icon: ['award', 30] }),
         el('b', { text: r.badge?.label || 'Badge' }),
         !isStudent && r.student ? el('span', { class: 'chip chip--green', text: r.student.displayName }) : null,
         r.reason ? el('div', { class: 'helper', text: r.reason }) : null,
@@ -41,7 +41,7 @@ export default function rewardsView({ profile }) {
 
   root.append(el('div', { class: 'page-head' }, [
     el('div', {}, [el('h1', { class: 'display', style: 'font-size:28px', text: isStudent ? 'My Badges' : 'Rewards' }), el('p', { text: isStudent ? 'Everything you have earned' : 'Recognize positive behavior' })]),
-    canGrant ? el('button', { class: 'btn btn--gold', html: icon('plus', 16) + ' Award a badge', onclick: grant }) : null,
+    canGrant ? el('button', { class: 'btn btn--gold', icon: ['plus', 16], text: ' Award a badge', onclick: grant }) : null,
   ]), body);
   load();
   return root;

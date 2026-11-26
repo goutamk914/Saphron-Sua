@@ -1,127 +1,128 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import Survey from '../models/Survey.js';
-import { notifyMany } from '../utils/notify.js';
 import User from '../models/User.js';
+import { notifyMany } from '../utils/notify.js';
+import { assertId, parseLimit, parseBefore } from '../utils/validate.js';
+import { roleAudience } from '../services/classroomScope.js';
+import { classroomIdsFor, resolveAudienceIds } from '../services/channelService.js';
+import { parseSurveyInput, validateAnswers } from '../services/surveys/validate.js';
+import { surveyResponseCounts, answeredBy, storeResponse, allResponses, hasResponses } from '../services/surveys/responses.js';
+import { summarizeQuestion } from '../services/surveys/analytics.js';
 
-// GET /api/surveys - open surveys for my role (+ my own drafts if creator).
+const isOwner = (s, me) => me.role === 'admin' || String(s.createdBy?._id ?? s.createdBy) === String(me._id);
+
+/** Open, in its time window, and addressed to my role - or my own (creator) / any (admin). */
+export function surveyVisibleTo(user, now = new Date()) {
+  if (user.role === 'admin') return {};
+  const live = {
+    $and: [
+      { status: 'open' }, roleAudience('audienceRoles', user.role),
+      { $or: [{ opensAt: null }, { opensAt: { $lte: now } }] },
+      { $or: [{ closesAt: null }, { closesAt: { $gt: now } }] },
+    ],
+  };
+  return { $or: [{ createdBy: user._id }, live] };
+}
+
+async function loadVisibleSurvey(user, id) {
+  const s = await Survey.findOne({ $and: [{ _id: assertId(id, 'survey id') }, surveyVisibleTo(user)] }).populate('createdBy', 'displayName role');
+  if (!s) throw httpError(404, 'Survey not found.');
+  return s;
+}
+
+// GET /api/surveys?before=&limit= - surveys I may answer, plus my own.
 export const listSurveys = asyncHandler(async (req, res) => {
   const me = req.user;
-  let filter;
-  if (me.role === 'admin' || me.role === 'teacher') {
-    filter = { $or: [{ createdBy: me._id }, { status: 'open', $or: [{ audienceRoles: { $size: 0 } }, { audienceRoles: me.role }] }] };
-  } else {
-    filter = { status: 'open', $or: [{ audienceRoles: { $size: 0 } }, { audienceRoles: me.role }] };
-  }
-  const surveys = await Survey.find(filter).sort({ createdAt: -1 }).populate('createdBy', 'displayName role').lean();
-  const shaped = surveys.map((s) => ({
-    ...s,
-    // Hide raw responses from non-creators.
-    responseCount: s.responses?.length || 0,
-    respondedByMe: (s.responses || []).some((r) => String(r.respondent) === String(me._id)),
-    responses: undefined,
-    questions: s.questions,
+  const before = parseBefore(req.query.before);
+  const limit = parseLimit(req.query.limit);
+  const filter = { $and: [surveyVisibleTo(me), ...(before ? [{ createdAt: { $lt: before } }] : [])] };
+  const surveys = await Survey.find(filter).select('-responses').sort({ createdAt: -1 }).limit(limit + 1)
+    .populate('createdBy', 'displayName role').lean();
+  const page = surveys.slice(0, limit);
+  const legacy = await Survey.find({ _id: { $in: page.map((s) => s._id) } }).select('responses.respondent').lean();
+  const legacyById = new Map(legacy.map((s) => [String(s._id), s.responses || []]));
+  const withLegacy = page.map((s) => ({ ...s, legacyCount: legacyById.get(String(s._id)).length, legacyRespondents: legacyById.get(String(s._id)).map((r) => r.respondent) }));
+  const [counts, answered] = await Promise.all([surveyResponseCounts(withLegacy), answeredBy(me._id, withLegacy)]);
+  const shaped = withLegacy.map(({ legacyCount: _count, legacyRespondents: _respondents, ...s }) => ({
+    ...s, responseCount: counts.get(String(s._id)) || 0, respondedByMe: answered.has(String(s._id)),
   }));
-  res.json({ surveys: shaped });
+  res.json({ surveys: shaped, hasMore: surveys.length > limit });
 });
 
-// GET /api/surveys/:id - a single survey (respondents get questions only).
+// GET /api/surveys/:id - respondents get questions only; owners also get responses.
 export const getSurvey = asyncHandler(async (req, res) => {
-  const s = await Survey.findById(req.params.id).populate('createdBy', 'displayName role');
-  if (!s) throw httpError(404, 'Survey not found.');
-  const isOwner = String(s.createdBy._id) === String(req.user._id) || req.user.role === 'admin';
-  const obj = s.toObject();
-  if (!isOwner) delete obj.responses;
-  res.json({ survey: obj, isOwner });
+  const s = await loadVisibleSurvey(req.user, req.params.id);
+  const owner = isOwner(s, req.user);
+  const { responses: _legacy, ...obj } = s.toObject();
+  res.json({ survey: owner ? { ...obj, responses: await allResponses(s) } : obj, isOwner: owner });
 });
+
+/** Who hears about a newly opened survey: admins notify the role audience; teachers only their classrooms. */
+async function audienceIds(survey, creator) {
+  const roles = survey.audienceRoles?.length ? survey.audienceRoles : ['student', 'parent', 'teacher', 'admin'];
+  if (creator.role === 'admin') {
+    const users = await User.find({ role: { $in: roles }, isActive: true }).select('_id').lean();
+    return users.map((u) => u._id);
+  }
+  const classrooms = await classroomIdsFor(creator);
+  if (!classrooms.length) return [];
+  return resolveAudienceIds({ school: creator.school, channel: { audience: { roles, classrooms } } });
+}
+
+async function notifyFirstOpen(survey, creator) {
+  if (survey.status !== 'open' || survey.notifiedAt) return;
+  const claimed = await Survey.updateOne({ _id: survey._id, notifiedAt: null }, { $set: { notifiedAt: new Date() } });
+  if (!claimed.modifiedCount) return;
+  const ids = (await audienceIds(survey, creator)).filter((id) => String(id) !== String(creator._id));
+  await notifyMany(ids, {
+    type: 'survey', title: `New survey: ${survey.title}`,
+    body: survey.anonymous ? 'Your feedback is anonymous.' : 'Please share your feedback.',
+    link: `/surveys/${survey._id}`, refModel: 'Survey', refId: survey._id,
+  });
+}
 
 // POST /api/surveys - admin/teacher builds a survey.
 export const createSurvey = asyncHandler(async (req, res) => {
-  const { title, description, audienceRoles, anonymous, cadence, opensAt, closesAt, questions, status } = req.body;
-  if (!title || !Array.isArray(questions) || questions.length === 0) {
-    throw httpError(400, 'title and at least one question are required.');
-  }
+  const fields = parseSurveyInput(req.body || {});
   const survey = await Survey.create({
-    title, description,
-    audienceRoles: audienceRoles || [],
-    anonymous: !!anonymous,
-    cadence: cadence || 'one_time',
-    opensAt: opensAt || new Date(),
-    closesAt: closesAt || undefined,
-    questions,
-    status: status === 'open' ? 'open' : 'draft',
-    createdBy: req.user._id,
+    audienceRoles: [], anonymous: false, cadence: 'one_time', opensAt: new Date(),
+    ...fields, status: fields.status === 'open' ? 'open' : 'draft', createdBy: req.user._id,
   });
-
-  if (survey.status === 'open') await notifyAudience(survey);
+  await notifyFirstOpen(survey, req.user);
   res.status(201).json({ survey });
 });
 
-// PATCH /api/surveys/:id - update / open / close.
+// PATCH /api/surveys/:id - update / open / close. Anonymity and questions freeze once anyone answered.
 export const updateSurvey = asyncHandler(async (req, res) => {
-  const s = await Survey.findById(req.params.id);
+  const s = await Survey.findById(assertId(req.params.id, 'survey id'));
   if (!s) throw httpError(404, 'Survey not found.');
-  if (req.user.role !== 'admin' && String(s.createdBy) !== String(req.user._id)) throw httpError(403, 'Not allowed.');
-  const wasOpen = s.status === 'open';
-  const fields = ['title', 'description', 'audienceRoles', 'anonymous', 'cadence', 'opensAt', 'closesAt', 'questions', 'status'];
-  for (const f of fields) if (req.body[f] !== undefined) s[f] = req.body[f];
+  if (!isOwner(s, req.user)) throw httpError(403, 'Not allowed.');
+  const fields = parseSurveyInput(req.body || {}, { partial: true });
+  const freezes = (fields.anonymous !== undefined && fields.anonymous !== s.anonymous) || fields.questions !== undefined;
+  if (freezes && await hasResponses(s)) throw httpError(409, 'Questions and anonymity cannot change after people have responded.');
+  s.set(fields);
   await s.save();
-  if (!wasOpen && s.status === 'open') await notifyAudience(s);
-  res.json({ survey: s });
+  await notifyFirstOpen(s, req.user);
+  const { responses: _legacy, ...obj } = s.toObject();
+  res.json({ survey: obj });
 });
 
-// POST /api/surveys/:id/respond - submit answers (anonymous or attributed).
+// POST /api/surveys/:id/respond { answers: [{ questionId, value }] } - once per user, validated.
 export const respondSurvey = asyncHandler(async (req, res) => {
-  const s = await Survey.findById(req.params.id);
-  if (!s) throw httpError(404, 'Survey not found.');
+  const s = await loadVisibleSurvey(req.user, req.params.id);
   if (s.status !== 'open') throw httpError(400, 'This survey is not open.');
-  const { answers } = req.body;
-  if (!Array.isArray(answers)) throw httpError(400, 'answers array is required.');
-
-  if (!s.anonymous) {
-    const already = s.responses.some((r) => String(r.respondent) === String(req.user._id));
-    if (already) throw httpError(409, 'You have already responded.');
-  }
-  s.responses.push({ respondent: s.anonymous ? undefined : req.user._id, answers, submittedAt: new Date() });
-  await s.save();
-  res.status(201).json({ ok: true, responseCount: s.responses.length });
+  const answers = validateAnswers(s, req.body?.answers);
+  await storeResponse(s, req.user._id, answers);
+  const counts = await surveyResponseCounts([s]);
+  res.status(201).json({ ok: true, responseCount: counts.get(String(s._id)) });
 });
 
 // GET /api/surveys/:id/analytics - aggregated results (creator/admin only).
 export const surveyAnalytics = asyncHandler(async (req, res) => {
-  const s = await Survey.findById(req.params.id);
+  const s = await Survey.findById(assertId(req.params.id, 'survey id'));
   if (!s) throw httpError(404, 'Survey not found.');
-  if (req.user.role !== 'admin' && String(s.createdBy) !== String(req.user._id)) throw httpError(403, 'Not allowed.');
-
-  const perQuestion = s.questions.map((q) => {
-    const answers = s.responses.map((r) => r.answers.find((a) => String(a.questionId) === String(q._id))?.value).filter((v) => v !== undefined);
-    let summary;
-    if (['single_choice', 'multiple_choice', 'yes_no'].includes(q.type)) {
-      const counts = {};
-      for (const v of answers) {
-        (Array.isArray(v) ? v : [v]).forEach((opt) => { counts[opt] = (counts[opt] || 0) + 1; });
-      }
-      summary = { type: 'distribution', counts };
-    } else if (q.type === 'rating') {
-      const nums = answers.map(Number).filter((n) => !Number.isNaN(n));
-      summary = { type: 'rating', avg: nums.length ? +(nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : 0, count: nums.length };
-    } else {
-      summary = { type: 'text', samples: answers.slice(0, 50) };
-    }
-    return { questionId: q._id, prompt: q.prompt, qType: q.type, responses: answers.length, summary };
-  });
-
-  res.json({ title: s.title, totalResponses: s.responses.length, anonymous: s.anonymous, perQuestion });
+  if (!isOwner(s, req.user)) throw httpError(403, 'Not allowed.');
+  const responses = await allResponses(s);
+  const perQuestion = s.questions.map((q) => summarizeQuestion(q, responses));
+  res.json({ title: s.title, totalResponses: responses.length, anonymous: s.anonymous, perQuestion });
 });
-
-async function notifyAudience(survey) {
-  const roleFilter = survey.audienceRoles?.length ? { role: { $in: survey.audienceRoles } } : {};
-  const users = await User.find({ ...roleFilter, isActive: true }).select('_id').lean();
-  await notifyMany(users.map((u) => u._id), {
-    type: 'survey',
-    title: `New survey: ${survey.title}`,
-    body: survey.anonymous ? 'Your feedback is anonymous.' : 'Please share your feedback.',
-    link: `/surveys/${survey._id}`,
-    refModel: 'Survey',
-    refId: survey._id,
-  });
-}

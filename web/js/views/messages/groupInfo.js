@@ -1,12 +1,12 @@
 // Group info drawer: members, add/remove (group admins), rename, mute, leave.
-import { el, icon, avatar, modal, toast, field } from '../../ui.js';
-import { api } from '../../api.js';
+import { el, avatar, modal, toast, field } from '../../ui.js';
+import { api, seg } from '../../api.js';
 import { recipientPicker } from './compose.js';
 
 const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
 
 async function patchGroup(id, body) {
-  const { conversation } = await api.patch('/messages/groups/' + id, body);
+  const { conversation } = await api.patch('/messages/groups/' + seg(id), body);
   return conversation;
 }
 
@@ -14,7 +14,7 @@ function memberRow(p, { conv, me, isAdmin, onRemove }) {
   const isGroupAdmin = (conv.admins || []).map(idOf).includes(p._id);
   const canRemove = isAdmin && p._id !== me._id;
   return el('div', { class: 'row' }, [
-    avatar(p.displayName, 36),
+    avatar(p.displayName, 36, p.photoURL),
     el('div', { class: 'row__main' }, [
       el('b', { text: p._id === me._id ? p.displayName + ' (you)' : p.displayName }),
       el('small', { text: [p.role, isGroupAdmin ? 'group admin' : ''].filter(Boolean).join(' · ') }),
@@ -64,14 +64,14 @@ export function openGroupInfo({ conversation, me, onChanged, onLeft }) {
   async function leave() {
     if (!window.confirm('Leave this group? You will stop getting its messages.')) return;
     try {
-      await api.post(`/messages/groups/${conv._id}/leave`);
+      await api.post(`/messages/groups/${seg(conv._id)}/leave`);
       m.close();
       toast('You left the group');
       onLeft(conv._id);
     } catch (e) { toast(e.message, 'err'); }
   }
   async function toggleMute(checked) {
-    try { await api.post(`/messages/conversations/${conv._id}/mute`, { muted: checked }); apply({ muted: checked }); }
+    try { await api.post(`/messages/conversations/${seg(conv._id)}/mute`, { muted: checked }); apply({ muted: checked }); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -92,12 +92,12 @@ export function openGroupInfo({ conversation, me, onChanged, onLeft }) {
       el('div', { class: 'drawer__section' }, [
         el('div', { class: 'drawer__sectionhead' }, [
           countEl,
-          isAdmin ? el('button', { class: 'btn btn--ghost btn--sm', onclick: showAdd }, [el('span', { 'aria-hidden': 'true', html: icon('userPlus', 15) }), 'Add']) : null,
+          isAdmin ? el('button', { class: 'btn btn--ghost btn--sm', onclick: showAdd }, [el('span', { 'aria-hidden': 'true', icon: ['userPlus', 15] }), 'Add']) : null,
         ]),
         addSlot,
         members,
       ]),
-      el('button', { class: 'btn btn--danger', onclick: leave }, [el('span', { 'aria-hidden': 'true', html: icon('logout', 15) }), 'Leave group']),
+      el('button', { class: 'btn btn--danger', onclick: leave }, [el('span', { 'aria-hidden': 'true', icon: ['logout', 15] }), 'Leave group']),
     ],
   });
 }

@@ -4,13 +4,13 @@ import Classroom from '../models/Classroom.js';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { assertId, toIdList, requireText, optionalText } from '../utils/validate.js';
 import { ensureTeacherThreads } from '../utils/classroomThreads.js';
-import { runOnboarding, importRoster } from '../services/onboarding/index.js';
+import { runOnboarding, importRoster, withImportLock } from '../services/onboarding/index.js';
 import { validateOrg } from '../services/onboarding/validate.js';
 import { placeStudent } from '../services/onboarding/rooms.js';
-import { linkGuardian } from '../services/onboarding/people.js';
 import { schoolForRequest } from '../services/orgContext.js';
 import { setClassroomTeacher } from '../services/classroomTeacher.js';
-import { disconnectUser } from '../realtime/bus.js';
+import { addGuardianLinks, removeGuardianLinks, requireReason } from '../services/accounts/guardianLinks.js';
+import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
 
 const ROOM_NAME_MAX = 80;
 const GRADE_MAX = 20;
@@ -29,20 +29,39 @@ export const upsertSchool = asyncHandler(async (req, res) => {
     : (await School.create(fields)).toObject();
   // Attach any users who aren't linked to an organization yet.
   await User.updateMany({ $or: [{ school: { $exists: false } }, { school: null }] }, { $set: { school: org._id } });
+  await recordAudit(req, { action: AUDIT_ACTIONS.SCHOOL_UPDATE, targetType: 'School', targetId: org._id, meta: { fields: Object.keys(fields).length } });
   res.json({ org });
+});
+
+function parseAllowAdmins(v) {
+  if (v === undefined) return false;
+  if (typeof v !== 'boolean') throw httpError(400, 'allowAdmins must be a boolean.');
+  return v;
+}
+
+/** Audit row for an import: row counts only, never names or emails. */
+const auditImport = (req, action, summary, errors, allowAdmins) => recordAudit(req, {
+  action, targetType: 'School', meta: { ...summary, errors: errors.length, allowAdmins },
 });
 
 // POST /api/admin/onboarding
 export const onboarding = asyncHandler(async (req, res) => {
   if (!req.body || typeof req.body !== 'object') throw httpError(400, 'Body must be an object.');
-  res.json(await runOnboarding(req.user, req.body));
+  const allowAdmins = parseAllowAdmins(req.body.allowAdmins);
+  const result = await withImportLock('onboarding', () => runOnboarding(req.user, req.body, { req, allowAdmins }));
+  await auditImport(req, AUDIT_ACTIONS.ONBOARDING, result.summary, result.errors, allowAdmins);
+  res.json(result);
 });
 
-// POST /api/admin/roster/import { people }
+// POST /api/admin/roster/import { people, classrooms?, allowAdmins? }
 export const rosterImport = asyncHandler(async (req, res) => {
   const school = await schoolForRequest(req);
   if (!school) throw httpError(400, 'Set up your organization first.');
-  const { summary, errors } = await importRoster(school, { people: req.body?.people, classrooms: req.body?.classrooms });
+  const allowAdmins = parseAllowAdmins(req.body?.allowAdmins);
+  const { summary, errors } = await withImportLock(school._id, () => importRoster(
+    school, { people: req.body?.people, classrooms: req.body?.classrooms }, { req, allowAdmins },
+  ));
+  await auditImport(req, AUDIT_ACTIONS.ROSTER_IMPORT, summary, errors, allowAdmins);
   res.json({ summary, errors });
 });
 
@@ -99,16 +118,34 @@ export const updateClassroom = asyncHandler(async (req, res) => {
   res.json({ classroom: await Classroom.findById(room._id).lean(), threads });
 });
 
-// POST /api/admin/users/:id/guardians { guardianIds }
-export const linkGuardians = asyncHandler(async (req, res) => {
-  const student = await User.findById(assertId(req.params.id, 'user id')).lean();
+const SAFE_USER = '-firebaseUid -pushSubscriptions';
+
+async function loadStudent(id) {
+  const student = await User.findById(assertId(id, 'user id')).lean();
   if (!student || student.role !== 'student') throw httpError(404, 'Student not found.');
+  return student;
+}
+
+// POST /api/admin/users/:id/guardians { guardianIds, reason }
+export const linkGuardians = asyncHandler(async (req, res) => {
+  const student = await loadStudent(req.params.id);
   const guardianIds = toIdList(req.body?.guardianIds, 'guardianIds');
   if (!guardianIds.length) throw httpError(400, 'guardianIds is required.');
-  const parents = await User.find({ _id: { $in: guardianIds }, role: 'parent' }).select('_id').lean();
-  if (parents.length !== guardianIds.length) throw httpError(400, 'All guardianIds must be parent accounts.');
-  await Promise.all(parents.map((p) => linkGuardian(student._id, p._id)));
-  disconnectUser([student._id, ...parents.map((p) => p._id)]);
-  const user = await User.findById(student._id).select('-firebaseUid -pushSubscriptions').lean();
-  res.json({ user });
+  const reason = requireReason(req.body?.reason);
+  const parents = await User.countDocuments({ _id: { $in: guardianIds }, role: 'parent' });
+  if (parents !== guardianIds.length) throw httpError(400, 'All guardianIds must be parent accounts.');
+  await addGuardianLinks({ req, reason, source: 'admin' }, student._id, guardianIds);
+  res.json({ user: await User.findById(student._id).select(SAFE_USER).lean() });
+});
+
+// DELETE /api/admin/users/:id/guardians/:parentId { reason } (reason may also be ?reason=)
+export const unlinkGuardian = asyncHandler(async (req, res) => {
+  const student = await loadStudent(req.params.id);
+  const parentId = assertId(req.params.parentId, 'parentId');
+  const reason = requireReason(req.body?.reason ?? req.query.reason);
+  const linked = (student.guardians || []).map(String).includes(parentId)
+    || await User.exists({ _id: parentId, children: student._id });
+  if (!linked) throw httpError(404, 'That parent is not linked to this student.');
+  await removeGuardianLinks({ req, reason }, student._id, [parentId]);
+  res.json({ user: await User.findById(student._id).select(SAFE_USER).lean() });
 });

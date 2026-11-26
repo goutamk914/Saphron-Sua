@@ -21,5 +21,8 @@ const notificationSchema = new Schema(
 );
 
 notificationSchema.index({ recipient: 1, read: 1, createdAt: -1 });
+// Retention: in-app notifications are deleted after 90 days.
+export const NOTIFICATION_RETENTION_DAYS = 90;
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: NOTIFICATION_RETENTION_DAYS * 24 * 60 * 60 });
 
 export default mongoose.model('Notification', notificationSchema);

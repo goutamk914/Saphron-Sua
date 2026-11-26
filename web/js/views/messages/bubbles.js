@@ -1,5 +1,5 @@
 // Chat bubble, typing-indicator and receipt nodes for the thread view.
-import { el, icon } from '../../ui.js';
+import { el } from '../../ui.js';
 import { typingLabel } from './list.js';
 
 export const senderId = (m) => (m?.sender && typeof m.sender === 'object' ? m.sender._id : m?.sender);
@@ -55,7 +55,7 @@ export const seenNode = (text) => el('div', { class: 'receipt', text });
 
 export function studentNote() {
   return el('div', { class: 'transparency-note' }, [
-    el('span', { 'aria-hidden': 'true', html: icon('shield', 13) }),
+    el('span', { 'aria-hidden': 'true', icon: ['shield', 13] }),
     el('span', { text: 'Teachers get alerted about unsafe messages, and your parent/guardian can view your chats.' }),
   ]);
 }

@@ -5,7 +5,9 @@ import Message from '../../models/Message.js';
 import Classroom from '../../models/Classroom.js';
 import { asyncHandler, httpError } from '../../utils/asyncHandler.js';
 import { LIMITS, assertId, requireText, optionalText, sameId } from '../../utils/validate.js';
-import { decrypt } from '../../utils/crypto.js';
+import { encrypt, decrypt, AAD } from '../../utils/crypto.js';
+import { recordAudit, AUDIT_ACTIONS } from '../../services/audit/index.js';
+import { withSafePhoto } from '../../utils/profile.js';
 import { alertScopeFilter } from '../../services/safetyScope.js';
 import { ensureClassChannel, resolveAudienceIds } from '../../services/channelService.js';
 import { sendMessage } from '../../services/messaging/send.js';
@@ -18,8 +20,8 @@ const SUBJECT_MAX = 120;
 const legacyItem = (a) => ({
   _id: String(a.message),
   alertId: String(a._id),
-  body: decrypt(a.excerpt, a.excerptEncrypted),
-  sender: a.student,
+  body: decrypt(a.excerpt, a.excerptEncrypted, AAD.ALERT_EXCERPT),
+  sender: withSafePhoto(a.student),
   conversation: { _id: String(a.conversation) },
   moderationStatus: 'flagged',
   flaggedTerms: (a.categories || []).map((c) => c.label || c.id),
@@ -40,15 +42,18 @@ export const moderateMessage = asyncHandler(async (req, res) => {
   const id = assertId(req.params.id, 'id');
   const { decision } = req.body || {};
   if (!DECISIONS.includes(decision)) throw httpError(400, 'decision must be approve or reject.');
+  // Authorize first: only an alert inside the caller's scope unlocks its message. Never fetch by raw id.
   const scope = await alertScopeFilter(req.user);
   const alert = await SafetyAlert.findOne({ $and: [scope, { $or: [{ _id: id }, { message: id }] }] });
-  const message = await Message.findById(alert?.message || id).populate('sender', SENDER_FIELDS).lean();
-  if (!alert && !message) throw httpError(404, 'Message not found.');
-  if (alert && alert.status === 'open') {
+  if (!alert) throw httpError(404, 'Message not found.');
+  const message = await Message.findById(alert.message).populate('sender', SENDER_FIELDS).lean();
+  if (alert.status === 'open') {
+    const note = encrypt(`Acknowledged via legacy moderation queue (${decision}).`, AAD.ALERT_NOTE);
     await SafetyAlert.updateOne({ _id: alert._id }, {
-      $set: { status: 'reviewed', reviewedBy: req.user._id, reviewedAt: new Date(), note: `Acknowledged via legacy moderation queue (${decision}).` },
+      $set: { status: 'reviewed', reviewedBy: req.user._id, reviewedAt: new Date(), note: note.value, noteEncrypted: note.encrypted },
     });
   }
+  await recordAudit(req, { action: AUDIT_ACTIONS.MODERATION_ACK, targetType: 'SafetyAlert', targetId: alert._id, studentIds: [alert.student], meta: { decision } });
   res.json({ ok: true, ...(message ? { message: shapeMessage(message) } : {}) });
 });
 

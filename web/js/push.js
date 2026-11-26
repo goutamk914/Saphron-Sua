@@ -1,5 +1,6 @@
 // Service worker registration, system notifications and web-push subscription.
 import { api } from './api.js';
+import { safeLink, cleanText } from './links.js';
 
 const SW_URL = '/app/sw.js';
 const SW_SCOPE = '/app/';
@@ -23,7 +24,7 @@ export async function showSystemNotification({ title, body, link, tag }) {
   try {
     const reg = (await navigator.serviceWorker.getRegistration(SW_SCOPE)) || (await registerServiceWorker());
     if (!reg) return false;
-    await reg.showNotification(title || 'Saphron Sua', { body: body || '', icon: ICON, badge: ICON, tag, data: { link: link || '/' } });
+    await reg.showNotification(cleanText(title) || 'Saphron Sua', { body: cleanText(body), icon: ICON, badge: ICON, tag, data: { link: safeLink(link) || '/' } });
     return true;
   } catch (e) {
     console.warn('[push] could not show notification:', e.message);
@@ -64,16 +65,30 @@ export async function enableDesktopNotifications() {
   }
 }
 
-/** Best-effort: stop pushes to this browser (call before signing out). */
+const currentRegistration = async () => ('serviceWorker' in navigator ? navigator.serviceWorker.getRegistration(SW_SCOPE) : null);
+
+/** Best-effort: stop pushes to this browser, on the server and locally (call before signing out). */
 export async function unsubscribePush() {
   try {
-    const reg = await navigator.serviceWorker?.getRegistration(SW_SCOPE);
+    const reg = await currentRegistration();
     const sub = await reg?.pushManager?.getSubscription();
     if (!sub) return;
-    await api.post('/notifications/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+    try { await api.post('/notifications/push/unsubscribe', { endpoint: sub.endpoint }); }
+    catch (e) { console.warn('[push] server unsubscribe failed:', e.message); }
     await sub.unsubscribe();
   } catch (e) {
     console.warn('[push] unsubscribe failed:', e.message);
+  }
+}
+
+/** Best-effort: close every notification this app is still showing (sign-out on shared devices). */
+export async function closeAllNotifications() {
+  try {
+    const reg = await currentRegistration();
+    const shown = (await reg?.getNotifications?.()) || [];
+    shown.forEach((n) => n.close());
+  } catch (e) {
+    console.warn('[push] could not close notifications:', e.message);
   }
 }
 
@@ -81,7 +96,8 @@ export async function unsubscribePush() {
 export function listenForWorkerNavigation(navigate) {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('message', (e) => {
-    const link = e.data && e.data.type === 'navigate' ? e.data.link : null;
-    if (typeof link === 'string' && link.startsWith('/')) navigate(link);
+    if (e.origin && e.origin !== location.origin) return;
+    const link = e.data && e.data.type === 'navigate' ? safeLink(e.data.link) : null;
+    if (link) navigate(link);
   });
 }

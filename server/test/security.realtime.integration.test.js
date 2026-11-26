@@ -82,7 +82,7 @@ describe('H-3: sockets follow account changes', () => {
     const [student, parent] = await Promise.all([open('linked@test.org'), open(P2)]);
     const drops = Promise.all([next(student, 'disconnect'), next(parent, 'disconnect')]);
     // Act
-    await app.as(ADMIN).post(`/admin/users/${id}/guardians`, { guardianIds: [ids[P2]] });
+    await app.as(ADMIN).post(`/admin/users/${id}/guardians`, { guardianIds: [ids[P2]], reason: 'Custody papers verified' });
     // Assert
     assert.deepEqual(await drops, ['io server disconnect', 'io server disconnect']);
   });
@@ -181,5 +181,49 @@ describe('socket guard helpers', () => {
     assert.equal(isTokenExpired(undefined, 10), false);
     assert.equal(isTokenExpired(5, 10), true);
     assert.equal(isTokenExpired(50, 10), false);
+  });
+});
+
+describe('M7: parent "messages off" also stops the live socket push', () => {
+  test('a child with messages disabled receives no message:new from a group they are in', async () => {
+    // Arrange: group with S1 and S2, then S1's parent turns messages off
+    const group = await app.as(S2).post('/messages/groups', { name: 'Reading buddies', memberIds: [ids[S1]] });
+    assert.equal(group.status, 201);
+    await app.as(P1).put(`/family/children/${ids[S1]}/controls`, { locked: {}, disabled: ['messages'] });
+    const socket = await open(S1);
+    const quiet = nothing(socket, 'message:new');
+    // Act
+    await app.as(S2).post(`/messages/conversations/${group.body.conversation._id}/messages`, { body: 'SOCKET-LEAK-BODY' });
+    // Assert
+    await quiet;
+    await app.as(P1).put(`/family/children/${ids[S1]}/controls`, { locked: {}, disabled: [] });
+  });
+});
+
+describe('C-RL-3: Socket.IO handshakes are throttled per IP', () => {
+  test('clientIpFrom follows the trusted proxy hop count like Express', async () => {
+    // Arrange
+    const { clientIpFrom } = await import('../src/http/rateLimits.js');
+    // Act / Assert
+    assert.equal(clientIpFrom('10.0.0.1', '203.0.113.7', 1), '203.0.113.7');
+    assert.equal(clientIpFrom('10.0.0.1', '198.51.100.9, 203.0.113.7', 1), '203.0.113.7', 'a spoofed left-most entry is ignored');
+    assert.equal(clientIpFrom('10.0.0.1', '', 1), '10.0.0.1');
+    assert.equal(clientIpFrom('10.0.0.1', '203.0.113.7', 0), '10.0.0.1');
+  });
+
+  test('the handshake over the per-IP limit is refused before token verification', async () => {
+    // Arrange
+    const { setLimits, resetHandshakes } = await import('../src/http/rateLimits.js');
+    resetHandshakes();
+    setLimits({ handshakes: 2 });
+    // Act
+    const first = await open(S2);
+    const second = await open(S2);
+    const third = await open(S2).catch((err) => err);
+    // Assert
+    assert.ok(first.connected && second.connected);
+    assert.match(String(third.message), /Too many connection attempts/);
+    setLimits({ handshakes: 1_000_000 });
+    resetHandshakes();
   });
 });

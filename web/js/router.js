@@ -3,16 +3,33 @@ const routes = [];
 export function route(pattern, render, opts = {}) { routes.push({ pattern, render, opts }); }
 export function redirect(from, to) { routes.push({ pattern: from, render: null, opts: { redirect: to } }); }
 
+// Route params end up in API paths, so only plain tokens are accepted. Params named `id` or
+// `...Id` are Mongo ObjectIds. Anything else (e.g. "..%2F..%2Fnotifications") resolves to /404.
+const TOKEN_RX = /^[A-Za-z0-9_-]{1,64}$/;
+const OBJECT_ID_RX = /^[0-9a-f]{24}$/;
+const isIdParam = (key) => key === 'id' || key.endsWith('Id');
+
+function decodeParam(key, raw) {
+  let value;
+  try { value = decodeURIComponent(raw); } catch { return null; }
+  const rx = isIdParam(key) ? OBJECT_ID_RX : TOKEN_RX;
+  return rx.test(value) ? value : null;
+}
+
 function match(path) {
   for (const r of routes) {
     const keys = [];
     const rx = new RegExp('^' + r.pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)'; }) + '$');
     const m = path.match(rx);
-    if (m) {
-      const params = {};
-      keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
-      return { ...r, params };
-    }
+    if (!m) continue;
+    const params = {};
+    const valid = keys.every((k, i) => {
+      const value = decodeParam(k, m[i + 1]);
+      if (value === null) return false;
+      params[k] = value;
+      return true;
+    });
+    return valid ? { ...r, params } : null;
   }
   return null;
 }

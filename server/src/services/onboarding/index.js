@@ -32,15 +32,32 @@ async function ensureThreadsFor(classroomIds) {
   return threads;
 }
 
+// One import per school at a time (double clicks, retries); in-process because Render runs one instance.
+const runningImports = new Set();
+
+/** Run `fn` while holding the import lock for `key`; 409 when an import is already running. */
+export async function withImportLock(key, fn) {
+  const k = String(key || 'default');
+  if (runningImports.has(k)) throw httpError(409, 'An import is already running for this organization. Try again when it finishes.');
+  runningImports.add(k);
+  try {
+    return await fn();
+  } finally {
+    runningImports.delete(k);
+  }
+}
+
 /**
  * Import people (+ optional classroom rows) into a school.
+ * ctx: { req, allowAdmins } - admin rows are rejected unless allowAdmins is true.
  * @returns {{ summary: { created, updated, classrooms, threads }, errors: {row, section, message}[], rooms: object[] }}
  */
-export async function importRoster(school, { people, classrooms }) {
-  const peopleIn = validateRows(assertArray(people, 'people', IMPORT_LIMITS.PEOPLE_MAX), validatePerson, 'person');
+export async function importRoster(school, { people, classrooms }, ctx = {}) {
+  const personValidator = (raw) => validatePerson(raw, { allowAdmins: ctx.allowAdmins === true });
+  const peopleIn = validateRows(assertArray(people, 'people', IMPORT_LIMITS.PEOPLE_MAX), personValidator, 'person');
   const roomsIn = validateRows(assertArray(classrooms, 'classrooms', IMPORT_LIMITS.CLASSROOMS_MAX), validateClassroomRow, 'room');
   const upserted = await upsertPeople(peopleIn.good, school?._id);
-  const guardians = await linkGuardians(peopleIn.good, upserted.byEmail, school?._id);
+  const guardians = await linkGuardians(peopleIn.good, upserted.byEmail, school?._id, { req: ctx.req });
   const specs = collectRoomSpecs(roomsIn.good, peopleIn.good);
   const rooms = await upsertClassrooms(specs, upserted.byEmail, school?._id);
   const placed = await assignStudents(peopleIn.good, upserted.byEmail, rooms.rooms);
@@ -74,15 +91,15 @@ function parseChannelOpts(raw) {
   return Object.fromEntries(CHANNEL_OPTS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k] !== false]));
 }
 
-/** Full organization onboarding (§6). */
-export async function runOnboarding(admin, body) {
+/** Full organization onboarding (§6). ctx: { req, allowAdmins } */
+export async function runOnboarding(admin, body, ctx = {}) {
   const policies = body.policies === undefined ? undefined : sanitizePolicies(body.policies);
   const channelOpts = parseChannelOpts(body.channels);
   const existing = await School.findOne().lean();
   const org = await upsertOrg(body.org, existing);
   if (policies) await School.updateOne({ _id: org._id }, { $set: { policies } });
   await User.updateMany({ $or: [{ school: { $exists: false } }, { school: null }] }, { $set: { school: org._id } });
-  const roster = await importRoster(org, { people: body.people, classrooms: body.classrooms });
+  const roster = await importRoster(org, { people: body.people, classrooms: body.classrooms }, ctx);
   const channels = await ensureDefaultChannels(org, admin._id, roster.rooms, channelOpts);
   await School.updateOne({ _id: org._id }, { $set: { onboardingComplete: true } });
   const finalOrg = await School.findById(org._id).lean();

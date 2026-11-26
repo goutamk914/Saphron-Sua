@@ -11,21 +11,23 @@ const acknowledgementSchema = new Schema(
     onBehalfOf: { type: Schema.Types.ObjectId, ref: 'User' },
     signedName: { type: String, required: true }, // typed signature
     signedAt: { type: Date, default: Date.now },
-    ipHash: { type: String, default: '' }, // hashed, for audit trail
+    ipHash: { type: String, default: '' }, // HMAC(AUDIT_SALT, ip) for the audit trail; never returned by the API
   },
   { _id: false }
 );
 
 const documentSchema = new Schema(
   {
-    title: { type: String, required: true, trim: true },
-    description: { type: String, default: '' },
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    description: { type: String, default: '', maxlength: 2000 },
     docType: { type: String, enum: DOC_TYPES, default: 'other', index: true },
 
-    // Storage: local disk path in dev, or a cloud URL in prod.
+    // Storage: GridFS (bucket "uploads", fileId) or a legacy local-disk storageKey.
     fileName: { type: String, required: true },
-    storageKey: { type: String, required: true }, // relative path or object key
-    mimeType: { type: String, default: 'application/octet-stream' },
+    storage: { type: String, enum: ['gridfs', 'disk'], default: 'disk' },
+    fileId: { type: Schema.Types.ObjectId },
+    storageKey: { type: String, required: true }, // GridFS id string or legacy disk file name
+    mimeType: { type: String, default: 'application/octet-stream' }, // server-determined
     sizeBytes: { type: Number, default: 0 },
 
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

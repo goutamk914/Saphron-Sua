@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/mailer.js';
 import { appLink } from '../utils/notify.js';
+import { env } from '../config/env.js';
 
 // Builds the safety-alert email (text + HTML) for staff or parents.
 // Parents only ever see their own child's messages: other participants' messages are
@@ -33,10 +34,26 @@ function skippedLine(skipped, student) {
   return `${skipped} more safety ${noun} raised for ${student.displayName} since the last email (not emailed, to limit volume). Review them in Saphron Sua.`;
 }
 
-function introFor(audience, student) {
+function introFor(audience, student, alert) {
+  if (alert.subjectAdult) {
+    return audience === 'parent'
+      ? `A message an adult sent to your child ${student.displayName} was flagged by Saphron Sua's safety checks.`
+      : `A message an adult sent to ${student.displayName} was flagged by Saphron Sua's safety checks.`;
+  }
   return audience === 'parent'
     ? `A message sent by your child ${student.displayName} was flagged by Saphron Sua's safety checks.`
     : `A message sent by ${student.displayName} was flagged by Saphron Sua's safety checks.`;
+}
+
+/** SAFETY_EMAIL_DETAIL=summary: category/severity + link only, no message text or context. */
+function buildSummaryEmail({ alert, student, audience, link, subject, categories, extra }) {
+  const intro = introFor(audience, student, alert);
+  const text = [intro, `Severity: ${alert.severity}`, `Categories: ${categories.join('; ') || '(none)'}`, extra,
+    `Review it in Saphron Sua: ${link}`].filter(Boolean).join('\n\n');
+  const html = `<div style="font-family:system-ui,sans-serif;line-height:1.5"><p>${escapeHtml(intro)}</p>
+<p><strong>Severity:</strong> ${escapeHtml(alert.severity)}</p><p><strong>Categories:</strong> ${escapeHtml(categories.join('; '))}</p>
+${extra ? `<p><em>${escapeHtml(extra)}</em></p>` : ''}<p><a href="${escapeHtml(link)}">Review it in Saphron Sua</a></p></div>`;
+  return { subject, text, html };
 }
 
 function renderHtml({ intro, alert, categories, flagged, ctxLines, extra, link }) {
@@ -59,13 +76,16 @@ ${extra ? `<p><em>${escapeHtml(extra)}</em></p>\n` : ''}<p><a href="${escapeHtml
  * @param {'staff'|'parent'} p.audience
  * @param {number} [p.skipped] alerts not emailed since the last email (rate limit)
  */
-export function buildSafetyEmail({ alert, student, flagged, context, audience, timeZone, skipped = 0 }) {
+export function buildSafetyEmail({ alert, student, flagged, context, audience, timeZone, skipped = 0, detail = env.safetyEmailDetail }) {
   const link = alertLink(alert._id, audience);
-  const subject = `Safety alert (${alert.severity}): message from ${student.displayName}`;
+  const subject = alert.subjectAdult
+    ? `Safety alert (${alert.severity}): message to ${student.displayName}`
+    : `Safety alert (${alert.severity}): message from ${student.displayName}`;
   const categories = (alert.categories || []).map(categoryLine);
-  const ctxLines = context.map((m) => contextLine(m, { audience, studentId: idStr(student), timeZone }));
-  const intro = introFor(audience, student);
   const extra = skippedLine(skipped, student);
+  if (detail === 'summary') return buildSummaryEmail({ alert, student, audience, link, subject, categories, extra });
+  const ctxLines = context.map((m) => contextLine(m, { audience, studentId: idStr(student), timeZone }));
+  const intro = introFor(audience, student, alert);
 
   const text = [
     intro,

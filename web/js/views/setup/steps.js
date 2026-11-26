@@ -1,5 +1,5 @@
 // Setup wizard steps: Organization, Policies, Classrooms, Channels.
-import { el, icon, switchEl } from '../../ui.js';
+import { el, switchEl } from '../../ui.js';
 import { orgForm } from '../settings/orgForm.js';
 
 const GRADES = ['Pre-K', 'K', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
@@ -42,7 +42,7 @@ function classroomRow(c, onChange, onRemove) {
   const teacher = el('input', { class: 'input', type: 'email', value: c.teacherEmail, placeholder: 'teacher@school.org', 'aria-label': 'Teacher email' });
   const sync = () => onChange({ name: name.value.trim(), gradeLevel: grade.value, teacherEmail: teacher.value.trim().toLowerCase() });
   [name, grade, teacher].forEach((n) => { n.addEventListener('input', sync); n.addEventListener('change', sync); });
-  return el('div', { class: 'classroom-row' }, [name, grade, teacher, el('button', { class: 'iconbtn', 'aria-label': 'Remove classroom', html: icon('trash', 16), onclick: onRemove })]);
+  return el('div', { class: 'classroom-row' }, [name, grade, teacher, el('button', { class: 'iconbtn', 'aria-label': 'Remove classroom', icon: ['trash', 16], onclick: onRemove })]);
 }
 
 export function classroomsStep(state, update) {
@@ -60,7 +60,7 @@ export function classroomsStep(state, update) {
     el: el('div', {}, [
       el('p', { class: 'helper', text: 'Each student automatically gets a chat with their classroom teacher. Teachers can be in your roster (next step) or already have accounts.' }),
       list,
-      el('button', { class: 'btn btn--ghost btn--sm', onclick: () => { rooms = [...rooms, { name: '', gradeLevel: 'K', teacherEmail: '' }]; render(); } }, [el('span', { 'aria-hidden': 'true', html: icon('plus', 15) }), 'Add classroom']),
+      el('button', { class: 'btn btn--ghost btn--sm', onclick: () => { rooms = [...rooms, { name: '', gradeLevel: 'K', teacherEmail: '' }]; render(); } }, [el('span', { 'aria-hidden': 'true', icon: ['plus', 15] }), 'Add classroom']),
     ]),
     validate: () => {
       const bad = filled().find((r) => !r.name || !EMAIL_RX.test(r.teacherEmail));

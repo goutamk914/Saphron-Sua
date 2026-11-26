@@ -1,5 +1,5 @@
-import { el, icon, spinner, empty, modal, toast } from '../ui.js';
-import { api } from '../api.js';
+import { el, spinner, empty, modal, toast } from '../ui.js';
+import { api, seg } from '../api.js';
 
 export default function surveysView({ profile }) {
   const canBuild = profile.role === 'teacher' || profile.role === 'admin';
@@ -18,9 +18,9 @@ export default function surveysView({ profile }) {
         s.description ? el('div', { class: 'helper', style: 'margin-top:6px', text: s.description }) : null,
         el('div', { style: 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap' }, [
           s.status === 'open' && !s.respondedByMe ? el('button', { class: 'btn btn--gold btn--sm', text: 'Respond', onclick: () => respond(s) }) : null,
-          s.respondedByMe ? el('span', { class: 'chip chip--green', html: icon('check', 12) + ' Responded' }) : null,
+          s.respondedByMe ? el('span', { class: 'chip chip--green', icon: ['check', 12], text: ' Responded' }) : null,
           mine ? el('button', { class: 'btn btn--ghost btn--sm', text: 'Results (' + (s.responseCount || 0) + ')', onclick: () => analytics(s) }) : null,
-          mine ? el('button', { class: 'btn btn--ghost btn--sm', text: s.status === 'open' ? 'Close' : 'Open', onclick: async () => { await api.patch('/surveys/' + s._id, { status: s.status === 'open' ? 'closed' : 'open' }); load(); } }) : null,
+          mine ? el('button', { class: 'btn btn--ghost btn--sm', text: s.status === 'open' ? 'Close' : 'Open', onclick: async () => { try { await api.patch('/surveys/' + seg(s._id), { status: s.status === 'open' ? 'closed' : 'open' }); load(); } catch (e) { toast(e.message, 'err'); } } }) : null,
         ]),
       ]);
     })));
@@ -32,6 +32,15 @@ export default function surveysView({ profile }) {
       const id = question._id; const box = el('div', {});
       if (question.type === 'rating') box.append(el('div', { style: 'display:flex;gap:6px' }, Array.from({ length: question.scaleMax || 5 }, (_, i) => i + 1).map((n) => el('button', { class: 'btn btn--ghost btn--sm', text: String(n), onclick: (e) => { answers[id] = n; [...e.target.parentNode.children].forEach((c) => c.className = 'btn btn--ghost btn--sm'); e.target.className = 'btn btn--gold btn--sm'; } }))));
       else if (question.type === 'yes_no') box.append(el('div', { style: 'display:flex;gap:8px' }, ['Yes', 'No'].map((o) => el('button', { class: 'chip chip--mute', text: o, onclick: (e) => { answers[id] = o; [...e.target.parentNode.children].forEach((c) => c.className = 'chip chip--mute'); e.target.className = 'chip chip--gold'; } }))));
+      else if (question.type === 'multiple_choice') {
+        // Answers must be option values; several may be ticked (sent as an array).
+        const picked = new Set();
+        box.append(el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap', role: 'group', 'aria-label': question.prompt }, (question.options || []).map((o) => {
+          const cb = el('input', { type: 'checkbox', value: o });
+          cb.addEventListener('change', () => { if (cb.checked) picked.add(o); else picked.delete(o); answers[id] = [...picked]; });
+          return el('label', { style: 'display:flex;gap:6px;align-items:center' }, [cb, el('span', { text: o })]);
+        })));
+      }
       else if (question.type === 'single_choice') box.append(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, question.options.map((o) => el('button', { class: 'chip chip--mute', text: o, onclick: (e) => { answers[id] = o; [...e.target.parentNode.children].forEach((c) => c.className = 'chip chip--mute'); e.target.className = 'chip chip--gold'; } }))));
       else { const inp = question.type === 'long_text' ? el('textarea', { class: 'textarea' }) : el('input', { class: 'input' }); inp.oninput = () => { answers[id] = inp.value; }; box.append(inp); }
       return el('div', {}, [el('div', { style: 'font-weight:600;margin-bottom:6px', text: question.prompt + (question.required ? ' *' : '') }), box]);
@@ -40,13 +49,19 @@ export default function surveysView({ profile }) {
       s.anonymous ? el('div', { class: 'chip chip--gold', text: 'Your answers are anonymous' }) : null,
       ...s.questions.map(q),
     ], footer: [el('button', { class: 'btn btn--ghost', text: 'Cancel', onclick: () => m.close() }), el('button', { class: 'btn btn--gold', text: 'Submit', onclick: async () => {
-      const miss = s.questions.filter((qq) => qq.required && (answers[qq._id] === undefined || answers[qq._id] === '')); if (miss.length) { toast('Answer all required questions', 'err'); return; }
-      try { await api.post('/surveys/' + s._id + '/respond', { answers: Object.entries(answers).map(([questionId, value]) => ({ questionId, value })) }); m.close(); toast('Response submitted'); load(); } catch (e) { toast(e.message, 'err'); }
+      const isBlank = (v) => v === undefined || v === '' || (Array.isArray(v) && !v.length);
+      const miss = s.questions.filter((qq) => qq.required && isBlank(answers[qq._id])); if (miss.length) { toast('Answer all required questions', 'err'); return; }
+      const payload = Object.entries(answers).filter(([, value]) => !isBlank(value)).map(([questionId, value]) => ({ questionId, value }));
+      try { await api.post('/surveys/' + seg(s._id) + '/respond', { answers: payload }); m.close(); toast('Response submitted'); load(); }
+      catch (e) {
+        if (e.status === 409) { m.close(); toast('You have already responded to this survey.', 'err'); load(); return; }
+        toast(e.message, 'err');
+      }
     } })] });
   }
 
   async function analytics(s) {
-    let data; try { data = await api.get('/surveys/' + s._id + '/analytics'); } catch (e) { toast(e.message, 'err'); return; }
+    let data; try { data = await api.get('/surveys/' + seg(s._id) + '/analytics'); } catch (e) { toast(e.message, 'err'); return; }
     modal({ size: 'lg', title: 'Results: ' + data.title, body: [
       el('div', { class: 'helper', text: data.totalResponses + ' response(s)' + (data.anonymous ? ' · anonymous' : '') }),
       ...data.perQuestion.map((q) => el('div', {}, [
@@ -73,7 +88,7 @@ export default function surveysView({ profile }) {
       el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Description' }), meta.desc]),
       el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, [el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Cadence' }), meta.cadence]), el('label', { class: 'field' }, [el('span', { class: 'helper', text: 'Audience' }), meta.audience])]),
       el('label', { style: 'display:flex;gap:8px;align-items:center' }, [meta.anon, el('span', { class: 'helper', text: 'Anonymous responses' })]),
-      el('div', {}, [el('div', { class: 'helper', style: 'margin-bottom:6px', text: 'Questions' }), qWrap, el('button', { class: 'btn btn--ghost btn--sm', style: 'margin-top:8px', html: icon('plus', 14) + ' Add question', onclick: addQ })]),
+      el('div', {}, [el('div', { class: 'helper', style: 'margin-bottom:6px', text: 'Questions' }), qWrap, el('button', { class: 'btn btn--ghost btn--sm', style: 'margin-top:8px', icon: ['plus', 14], text: ' Add question', onclick: addQ })]),
     ], footer: [el('button', { class: 'btn btn--ghost', text: 'Cancel', onclick: () => m.close() }), el('button', { class: 'btn btn--gold', text: 'Publish', onclick: async () => {
       if (!meta.title.value || questions.some((q) => !q.prompt.value)) { toast('Add a title and fill every question', 'err'); return; }
       const payload = { title: meta.title.value, description: meta.desc.value, cadence: meta.cadence.value, audienceRoles: [meta.audience.value], anonymous: meta.anon.checked, status: 'open',
@@ -84,7 +99,7 @@ export default function surveysView({ profile }) {
 
   root.append(el('div', { class: 'page-head' }, [
     el('div', {}, [el('h1', { class: 'display', style: 'font-size:28px', text: 'Surveys' }), el('p', { text: 'Gather and analyze feedback' })]),
-    canBuild ? el('button', { class: 'btn btn--gold', html: icon('plus', 16) + ' New survey', onclick: build }) : null,
+    canBuild ? el('button', { class: 'btn btn--gold', icon: ['plus', 16], text: ' New survey', onclick: build }) : null,
   ]), grid);
   load();
   return root;

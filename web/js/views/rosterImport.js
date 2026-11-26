@@ -1,6 +1,6 @@
 // Roster CSV input (paste or upload) with a validated preview table.
 // Used by the setup wizard (People step) and People → Import roster.
-import { el, icon, modal, toast, field } from '../ui.js';
+import { el, modal, toast, field } from '../ui.js';
 import { api } from '../api.js';
 import { parseRoster, toApiPerson, SAMPLE_CSV, ROSTER_COLUMNS } from '../roster.js';
 
@@ -8,9 +8,9 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const PREVIEW_LIMIT = 200;
 
 function statusCell(r) {
-  if (r.errors.length) return el('td', { class: 'roster__status is-error' }, [el('span', { 'aria-hidden': 'true', html: icon('x', 14) }), el('span', { text: r.errors.join('; ') })]);
-  if (r.warnings.length) return el('td', { class: 'roster__status is-warn' }, [el('span', { 'aria-hidden': 'true', html: icon('alert', 14) }), el('span', { text: r.warnings.join('; ') })]);
-  return el('td', { class: 'roster__status is-ok' }, [el('span', { 'aria-hidden': 'true', html: icon('check', 14) }), el('span', { text: 'Ready' })]);
+  if (r.errors.length) return el('td', { class: 'roster__status is-error' }, [el('span', { 'aria-hidden': 'true', icon: ['x', 14] }), el('span', { text: r.errors.join('; ') })]);
+  if (r.warnings.length) return el('td', { class: 'roster__status is-warn' }, [el('span', { 'aria-hidden': 'true', icon: ['alert', 14] }), el('span', { text: r.warnings.join('; ') })]);
+  return el('td', { class: 'roster__status is-ok' }, [el('span', { 'aria-hidden': 'true', icon: ['check', 14] }), el('span', { text: 'Ready' })]);
 }
 
 function previewTable(rows) {
@@ -66,7 +66,7 @@ export function rosterInput({ emailDomain, classroomNames, initialText = '', onC
   const node = el('div', { class: 'roster-input' }, [
     el('p', { class: 'helper' }, ['Columns: ', el('code', { text: ROSTER_COLUMNS.join(',') }), '. Separate multiple guardian emails with ";". Quoted fields are fine.']),
     el('div', { class: 'row-actions row-actions--start' }, [
-      el('label', { class: 'btn btn--ghost btn--sm', for: file.id }, [el('span', { 'aria-hidden': 'true', html: icon('upload', 15) }), 'Upload CSV']),
+      el('label', { class: 'btn btn--ghost btn--sm', for: file.id }, [el('span', { 'aria-hidden': 'true', icon: ['upload', 15] }), 'Upload CSV']),
       file,
       el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: 'Use a sample', onclick: () => { text.value = SAMPLE_CSV; reparse(); } }),
     ]),

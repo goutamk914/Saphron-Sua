@@ -280,11 +280,11 @@ describe('admin tools', () => {
     assert.equal(room.body.threads, 1);
     const patched = await app.as(ADMIN).patch(`/admin/classrooms/${room.body.classroom._id}`, { addStudentIds: [ids[S3]] });
     assert.equal(patched.body.threads, 0, 'S3 already has a thread with T2');
-    const link = await app.as(ADMIN).post(`/admin/users/${newKid.body.user._id}/guardians`, { guardianIds: [ids[P2]] });
+    const link = await app.as(ADMIN).post(`/admin/users/${newKid.body.user._id}/guardians`, { guardianIds: [ids[P2]], reason: 'Enrollment form on file' });
     assert.equal(link.status, 200);
     const p2 = await app.models.User.findById(ids[P2]).lean();
     assert.ok(p2.children.map(String).includes(newKid.body.user._id));
-    assert.equal((await app.as(ADMIN).post(`/admin/users/${newKid.body.user._id}/guardians`, { guardianIds: [ids[T1]] })).status, 400);
+    assert.equal((await app.as(ADMIN).post(`/admin/users/${newKid.body.user._id}/guardians`, { guardianIds: [ids[T1]], reason: 'Enrollment form on file' })).status, 400);
   });
 
   test('admin user update that changes classroom ensures teacher threads', async () => {

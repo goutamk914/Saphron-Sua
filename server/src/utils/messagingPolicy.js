@@ -21,9 +21,11 @@ export function sameOrg(a, b) {
   return idOf(a.school) === idOf(b.school);
 }
 
+// Both sides of the link must agree: unlinking either side (admin PATCH, guardian unlink)
+// immediately ends the relationship.
 export const isOwnParent = (student, parent) =>
   student?.role === 'student' && parent?.role === 'parent'
-  && (has(student.guardians, parent._id) || has(parent.children, student._id));
+  && has(student.guardians, parent._id) && has(parent.children, student._id);
 
 function studentToStudent(from, to, ctx) {
   if (!sameOrg(from, to)) return deny('Students may only message students in their own school.');
@@ -47,17 +49,25 @@ const RULES = {
   },
 };
 
+/** Teacher -> student when the school limits teachers to their own classrooms (ctx.teacherStudentIds set). */
+function staffToStudent(from, to, ctx) {
+  if (from.role !== 'teacher' || to.role !== 'student' || !Array.isArray(ctx.teacherStudentIds)) return allow();
+  return has(ctx.teacherStudentIds, to._id) ? allow() : deny('Teachers may only message students in their own classrooms.');
+}
+
 /**
  * @param {object} from  sender { _id, role, school, children, guardians, isActive }
  * @param {object} to    recipient (same shape)
- * @param {object} ctx   { fromDisabled?: string[], toDisabled?: string[] }
+ * @param {object} ctx   { fromDisabled?: string[], toDisabled?: string[], teacherStudentIds?: string[] }
+ *   teacherStudentIds: when set (school policy "own classrooms"), a teacher may DM only these students.
  * @returns {{ allowed: boolean, reason: string }}
  */
 export function canDirectMessage(from, to, ctx = {}) {
   if (!from || !to) return deny('Unknown user.');
   if (idOf(from) === idOf(to)) return deny('You cannot message yourself.');
   if (to.isActive === false || from.isActive === false) return deny('This account is not active.');
-  if (STAFF.includes(from.role)) return allow();
+  if ((ctx.toDisabled || []).includes('messages')) return deny('Messaging is turned off for this account.');
+  if (STAFF.includes(from.role)) return staffToStudent(from, to, ctx);
   const rule = RULES[from.role]?.[to.role];
   return rule ? rule(from, to, ctx) : deny(`A ${from.role} may not message a ${to.role}.`);
 }
@@ -107,14 +117,14 @@ export function canCreateGroup(creator, members, ctx = {}) {
   if (creatorDisabled.includes(RESTRICTION.GROUPS_CREATE)) {
     return deny('Creating group chats is turned off for this account.');
   }
-  return checkGroupMembers(creator, members, disabledById);
+  return checkGroupMembers(creator, members, disabledById, { teacherStudentIds: ctx.teacherStudentIds });
 }
 
 /** Membership check shared by create and add-members. */
-export function checkGroupMembers(actor, members, disabledById = {}) {
+export function checkGroupMembers(actor, members, disabledById = {}, extra = {}) {
   if (!Array.isArray(members) || members.length === 0) return deny('A group needs at least one other member.');
   for (const m of members) {
-    const res = canDirectMessage(actor, m, { fromDisabled: disabledById[idOf(actor)], toDisabled: disabledById[idOf(m)] });
+    const res = canDirectMessage(actor, m, { ...extra, fromDisabled: disabledById[idOf(actor)], toDisabled: disabledById[idOf(m)] });
     if (!res.allowed) return deny(`${m.displayName || 'A member'}: ${res.reason}`);
   }
   return checkGroupComposition([actor, ...members], disabledById);

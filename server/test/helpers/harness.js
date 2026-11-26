@@ -1,12 +1,18 @@
 import './env.js';
 import http from 'node:http';
+
+const BIG = 1_000_000;
+export const NO_LIMITS = Object.freeze({
+  ip: BIG, user: BIG, authFailures: BIG, sensitive: BIG, uploads: BIG, imports: BIG, cspReports: BIG,
+  sendMessage: BIG, sendMessageDaily: BIG, startConversation: BIG, recipientSearch: BIG, pushSubscribe: BIG, handshakes: BIG,
+});
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 /**
  * Boot the real Express app (and optionally Socket.IO) against an in-memory MongoDB.
  * Returns { base, call, as, mails, drain, models, close }.
  */
-export async function bootApp({ sockets = false } = {}) {
+export async function bootApp({ sockets = false, limits = NO_LIMITS } = {}) {
   const mongod = await MongoMemoryServer.create();
   const { connectDB, disconnectDB } = await import('../../src/config/db.js');
   await connectDB(mongod.getUri());
@@ -17,7 +23,7 @@ export async function bootApp({ sockets = false } = {}) {
   const mails = [];
   setMailTransport({ sendMail: async (m) => { mails.push(m); return { messageId: String(mails.length) }; } });
 
-  const server = http.createServer(createApp({ rateLimitMax: 1_000_000, logRequests: false }));
+  const server = http.createServer(createApp({ limits, logRequests: false }));
   let io = null;
   if (sockets) {
     const { initRealtime } = await import('../../src/realtime/index.js');
@@ -26,14 +32,16 @@ export async function bootApp({ sockets = false } = {}) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  async function call(method, path, { as, body } = {}) {
-    const headers = { 'Content-Type': 'application/json' };
+  /** opts.form: a FormData body (multipart); opts.headers: extra headers. Returns { status, body, headers }. */
+  async function call(method, path, { as, body, form, headers: extra = {} } = {}) {
+    const headers = form ? { ...extra } : { 'Content-Type': 'application/json', ...extra };
     if (as) headers.Authorization = `Bearer demo:${as}`;
-    const res = await fetch(`${base}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const payload = form || (body === undefined ? undefined : JSON.stringify(body));
+    const res = await fetch(`${base}/api${path}`, { method, headers, body: payload });
     const text = await res.text();
     let json;
     try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text }; }
-    return { status: res.status, body: json };
+    return { status: res.status, body: json, headers: res.headers };
   }
 
   const as = (email) => ({

@@ -7,6 +7,7 @@ import {
 } from '../utils/settings.js';
 import { schoolForRequest } from '../services/orgContext.js';
 import { emitToUsers } from '../realtime/bus.js';
+import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
 
 function settingsPayload(user, school) {
   const { values, locks, disabled } = effectiveSettings(user, school);
@@ -58,6 +59,7 @@ export const putPolicies = asyncHandler(async (req, res) => {
   if (!school) throw httpError(400, 'Set up your organization first.');
   const policies = sanitizePolicies(req.body?.policies ?? req.body);
   await School.updateOne({ _id: school._id }, { $set: { policies } });
+  await recordAudit(req, { action: AUDIT_ACTIONS.POLICY_UPDATE, targetType: 'School', targetId: school._id });
   const updated = await School.findById(school._id).lean();
   const affected = await User.find({ role: { $in: POLICY_ROLES }, isActive: true }).select('_id').lean();
   emitToUsers(affected.map((u) => u._id), 'settings:updated', {});

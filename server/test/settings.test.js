@@ -9,11 +9,20 @@ const student = (extra = {}) => ({ role: 'student', settings: {}, parentControls
 const school = (studentPolicy = {}) => ({ policies: { student: { locked: {}, disabled: [], ...studentPolicy } } });
 
 describe('effectiveSettings', () => {
-  test('falls back to defaults', () => {
+  test('falls back to defaults (students default to no lock-screen previews)', () => {
     const { values, locks, disabled } = effectiveSettings(student(), null);
-    assert.deepEqual(values, { ...DEFAULT_SETTINGS });
+    assert.deepEqual(values, { ...DEFAULT_SETTINGS, 'delivery.preview': false });
     assert.deepEqual(locks, {});
     assert.deepEqual(disabled, []);
+  });
+
+  test('C-DP-3: adults keep previews on by default; a student may still opt in', () => {
+    // Act
+    const parent = effectiveSettings({ role: 'parent', settings: {} }, null);
+    const optedIn = effectiveSettings(student({ settings: { 'delivery.preview': true } }), null);
+    // Assert
+    assert.equal(parent.values['delivery.preview'], true);
+    assert.equal(optedIn.values['delivery.preview'], true);
   });
 
   test('user values override defaults; invalid stored values are ignored', () => {

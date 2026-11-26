@@ -11,3 +11,6 @@ export { default as Document, DOC_TYPES } from './Document.js';
 export { default as Survey, QUESTION_TYPES } from './Survey.js';
 export { default as Reward, Badge } from './Reward.js';
 export { default as Notification, NOTIFICATION_TYPES } from './Notification.js';
+export { default as AuditLog, AUDIT_RETENTION_DAYS } from './AuditLog.js';
+export { default as DeletionRequest, DELETION_STATUSES } from './DeletionRequest.js';
+export { default as SurveyResponse, SurveyReceipt } from './SurveyResponse.js';

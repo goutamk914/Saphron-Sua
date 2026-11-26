@@ -45,6 +45,9 @@ export const DEFAULT_SETTINGS = Object.freeze(
   Object.fromEntries(SETTINGS_SCHEMA.map((s) => [s.key, s.default]))
 );
 
+// Role-specific defaults: students' lock screens never show message previews unless changed.
+export const ROLE_DEFAULTS = Object.freeze({ student: Object.freeze({ 'delivery.preview': false }) });
+
 export class SettingsError extends Error {
   constructor(status, message) {
     super(message);
@@ -99,6 +102,7 @@ export function effectiveSettings(user, school) {
 
   const values = {
     ...DEFAULT_SETTINGS,
+    ...(ROLE_DEFAULTS[user?.role] || {}),
     ...Object.fromEntries(validEntries(toPlain(user?.settings))),
     ...Object.fromEntries(Object.entries(locks).map(([k, l]) => [k, l.value])),
   };

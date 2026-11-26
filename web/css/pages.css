@@ -116,3 +116,20 @@ a.alert-card:hover { border-color: var(--line-2); border-left-color: var(--accen
 .notif__main { background: none; border: 0; text-align: left; color: inherit; font: inherit; padding: 0; display: grid; }
 .notif__main small { color: var(--muted); }
 .notif__time { font-size: 11px; }
+
+/* People page section tabs + admin records (deletion requests, audit log) */
+.section-tabs { margin-bottom: 14px; }
+.audit-wrap { overflow-x: auto; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.audit-table th, .audit-table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.audit-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.audit-table tr:last-child td { border-bottom: 0; }
+.audit-table code { font-size: 12px; word-break: break-word; }
+
+/* Settings danger zone */
+.danger-zone { border-color: color-mix(in srgb, var(--sev-high) 40%, var(--line)); }
+.danger-zone h3 { color: var(--sev-high); }
+
+/* Login: demo sign-in (only when the server runs DEMO_MODE) */
+.demo-signin { margin-top: 16px; padding: 12px; border: 1px dashed var(--line-2); border-radius: 12px; display: grid; gap: 8px; }
+.demo-signin .input { flex: 1; min-width: 0; }

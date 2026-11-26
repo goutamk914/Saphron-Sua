@@ -9,18 +9,12 @@
     <meta name="description" content="One place for your whole school community." />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="assets/favicon.png" />
-    <!-- Apply the saved theme before first paint (theme.js takes over once loaded). -->
-    <script>
-      (function () {
-        try {
-          var p = localStorage.getItem('sua_theme');
-          var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        } catch (e) { /* storage unavailable */ }
-      })();
-    </script>
+    <!-- Apply the saved theme before first paint (external file: the CSP allows no inline scripts). -->
+    <script src="js/theme-boot.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Firebase Auth SDK modules (CORS fetches, hence crossorigin); see js/firebase.js. -->
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Work+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,600&family=Open+Sans:ital,wght@0,400;0,600;0,700;0,800;1,700&display=swap"
       rel="stylesheet"

@@ -1,13 +1,15 @@
 import User, { ROLES } from '../../models/User.js';
 import { asyncHandler, httpError } from '../../utils/asyncHandler.js';
 import { searchRegex } from '../../utils/validate.js';
+import { safePhotoURL } from '../../utils/profile.js';
 import { canDirectMessage, relationTo } from '../../utils/messagingPolicy.js';
 import { schoolForRequest } from '../../services/orgContext.js';
-import { disabledOf, POLICY_USER_FIELDS } from '../../services/messaging/access.js';
+import { disabledOf, POLICY_USER_FIELDS, policyContextFor } from '../../services/messaging/access.js';
 import { teacherIdsForStudent } from '../../services/safetyService.js';
 
 const CANDIDATE_MAX = 1000;
 const RESULT_MAX = 200;
+const STUDENT_QUERY_MIN = 2;
 const RELATION_ORDER = { child: 0, parent: 1, teacher: 2 };
 
 // Narrow the DB query to roles the viewer could possibly message; the policy
@@ -42,17 +44,22 @@ export const listRecipients = asyncHandler(async (req, res) => {
   if (q !== undefined && typeof q !== 'string') throw httpError(400, 'q must be a single value.');
   if (role !== undefined && typeof role !== 'string') throw httpError(400, 'Invalid role.');
   if (role !== undefined && role !== '' && !ROLES.includes(role)) throw httpError(400, 'Invalid role.');
+  // Students must type at least 2 characters (no one-letter scraping of the student directory).
+  if (me.role === 'student' && typeof q === 'string' && q.trim().length > 0 && q.trim().length < STUDENT_QUERY_MIN) {
+    throw httpError(400, `Type at least ${STUDENT_QUERY_MIN} characters to search.`);
+  }
   const school = await schoolForRequest(req);
+  const scope = await policyContextFor(me, school);
   const [candidates, teacherIds] = await Promise.all([
     User.find(buildQuery(me, q, role || undefined)).select(POLICY_USER_FIELDS).sort({ displayName: 1 }).limit(CANDIDATE_MAX).lean(),
     me.role === 'student' ? teacherIdsForStudent(me) : [],
   ]);
   const myDisabled = disabledOf(me, school);
   const recipients = candidates
-    .filter((u) => canDirectMessage(me, u, { fromDisabled: myDisabled, toDisabled: disabledOf(u, school) }).allowed)
+    .filter((u) => canDirectMessage(me, u, { ...scope, fromDisabled: myDisabled, toDisabled: disabledOf(u, school) }).allowed)
     .map((u) => {
       const relation = relationTo(me, u, { teacherIds });
-      const base = { _id: String(u._id), displayName: u.displayName, role: u.role, gradeLevel: u.gradeLevel || '', photoURL: u.photoURL || '' };
+      const base = { _id: String(u._id), displayName: u.displayName, role: u.role, gradeLevel: u.gradeLevel || '', photoURL: safePhotoURL(u.photoURL) };
       return relation ? { ...base, relation } : base;
     })
     .sort(byRelationThenName)

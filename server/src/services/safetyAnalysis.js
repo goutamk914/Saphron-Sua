@@ -1,6 +1,6 @@
 import { analyzeMessage, SEVERITY_ORDER } from '../utils/safety/index.js';
 import Message from '../models/Message.js';
-import { decrypt } from '../utils/crypto.js';
+import { decrypt, AAD } from '../utils/crypto.js';
 
 // The analyzer sees one message at a time, so we also scan the sender's recent
 // messages in the same conversation joined together. This catches grooming or
@@ -17,7 +17,7 @@ async function senderWindow(message) {
     conversation: message.conversation, sender: message.sender, kind: 'text',
     createdAt: { $gte: since, $lte: message.createdAt },
   }).sort({ createdAt: -1, _id: -1 }).limit(WINDOW_SIZE).lean();
-  return rows.reverse().map((m) => decrypt(m.body, m.encrypted));
+  return rows.reverse().map((m) => decrypt(m.body, m.encrypted, AAD.MESSAGE_BODY));
 }
 
 /**

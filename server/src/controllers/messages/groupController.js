@@ -7,7 +7,7 @@ import { emitToUsers } from '../../realtime/bus.js';
 import { notifyMany } from '../../utils/notify.js';
 import { runInBackground } from '../../utils/background.js';
 import { shapeConversation } from '../../services/messaging/shape.js';
-import { findConversation, loadPolicyUsers, disabledMap, disabledOf } from '../../services/messaging/access.js';
+import { findConversation, loadPolicyUsers, disabledMap, disabledOf, policyContextFor } from '../../services/messaging/access.js';
 
 const idStr = (x) => String(x?._id ?? x);
 
@@ -38,7 +38,9 @@ export const createGroup = asyncHandler(async (req, res) => {
   const memberIds = toIdList(req.body?.memberIds, 'memberIds', LIMITS.GROUP_MEMBERS_MAX);
   const school = await schoolForRequest(req);
   const members = await loadMembers(memberIds, me);
-  const verdict = canCreateGroup(me, members, { creatorDisabled: disabledOf(me, school), disabledById: disabledMap(members, school) });
+  const verdict = canCreateGroup(me, members, {
+    creatorDisabled: disabledOf(me, school), disabledById: disabledMap(members, school), ...(await policyContextFor(me, school)),
+  });
   if (!verdict.allowed) throw httpError(403, verdict.reason);
   const doc = await Conversation.create({
     type: 'group', name, description, school: school?._id, createdBy: me._id, admins: [me._id],
@@ -82,9 +84,9 @@ function nextAdmins(admins, finalIds, participants) {
   return staffFirst.length ? [idStr(staffFirst[0])] : [];
 }
 
-async function assertNewcomers(me, added, disabledById) {
+async function assertNewcomers(me, added, disabledById, school) {
   if (!added.length) return;
-  const verdict = checkGroupMembers(me, await loadMembers(added, me), disabledById);
+  const verdict = checkGroupMembers(me, await loadMembers(added, me), disabledById, await policyContextFor(me, school));
   if (!verdict.allowed) throw httpError(403, verdict.reason);
 }
 
@@ -102,7 +104,7 @@ async function planMembership(me, convo, addIds, removeIds, school) {
     ? await pruneStrandedParents(proposed, added)
     : { people: await loadPolicyUsers(proposed), finalIds: proposed };
   const disabledById = disabledMap(settled.people, school);
-  await assertNewcomers(me, added, disabledById);
+  await assertNewcomers(me, added, disabledById, school);
   const composition = checkGroupComposition(settled.people, disabledById);
   if (!composition.allowed) throw httpError(403, composition.reason);
   return { added, finalIds: settled.finalIds };

@@ -1,31 +1,55 @@
 // Boot-time configuration guards (pure; no env or I/O imports so tests can call them directly).
-const FIELD_KEY_RE = /^[0-9a-f]{64}$/i;
-const PLACEHOLDER_KEY_RE = /^0{64}$/;
+import { keyringProblem, isValidFieldKey } from './keyring.js';
+
 export const SELF_SIGNUP_ROLE = 'parent';
+export { isValidFieldKey };
 
-/** A FIELD_ENCRYPTION_KEY must be 64 hex characters (32 bytes). */
-export const isValidFieldKey = (hex) => typeof hex === 'string' && FIELD_KEY_RE.test(hex);
+const LOCAL_ORIGIN_RE = /localhost|127\.0\.0\.1|\[::1\]/i;
 
-const isPlaceholderKey = (hex) => PLACEHOLDER_KEY_RE.test(String(hex || ''));
-
-function keyProblem(hex) {
-  if (!isValidFieldKey(hex)) return 'FIELD_ENCRYPTION_KEY is missing or invalid (expected 64 hex characters).';
-  if (isPlaceholderKey(hex)) return 'FIELD_ENCRYPTION_KEY is the all-zero placeholder from .env.example.';
+/** Production-only CORS problem: wildcard, localhost or plain http origins. */
+export function clientOriginProblem(origin) {
+  const value = String(origin || '').trim();
+  if (!value) return 'CLIENT_ORIGIN is not set (expected the exact https origin(s) of the app).';
+  if (value.split(',').some((o) => o.trim() === '*')) return 'CLIENT_ORIGIN="*" is not allowed in production.';
+  if (LOCAL_ORIGIN_RE.test(value)) return 'CLIENT_ORIGIN must not contain localhost in production.';
+  if (value.split(',').some((o) => !o.trim().startsWith('https://'))) return 'CLIENT_ORIGIN entries must be https:// origins in production.';
   return null;
 }
 
+function productionErrors(cfg) {
+  const errors = [];
+  if (cfg.demoMode) errors.push('DEMO_MODE=true is not allowed when NODE_ENV=production (demo tokens let anyone sign in as any email).');
+  if (cfg.mongoUriSet === false) errors.push('MONGODB_URI is not set.');
+  if (cfg.firebaseConfigured === false) errors.push('Firebase Admin credentials are missing (FIREBASE_PROJECT_ID/CLIENT_EMAIL/PRIVATE_KEY or FIREBASE_SA_PATH).');
+  if (cfg.clientOrigin !== undefined) {
+    const origin = clientOriginProblem(cfg.clientOriginSet === false ? '' : cfg.clientOrigin);
+    if (origin) errors.push(origin);
+  }
+  if (cfg.appUrl !== undefined && !String(cfg.appUrl).startsWith('https://')) errors.push('APP_URL must be an https:// URL in production.');
+  return errors;
+}
+
+function productionWarnings(cfg) {
+  const warnings = [];
+  if (cfg.mailConfigured === false) warnings.push('No email transport (RESEND_API_KEY or SMTP_HOST): safety emails are disabled.');
+  if (cfg.bootstrapAdminEmails && !cfg.bootstrapAdminEmails.length) {
+    warnings.push('BOOTSTRAP_ADMIN_EMAILS is unset: an EMPTY database cannot be claimed by anyone (checked at first sign-in).');
+  }
+  return warnings;
+}
+
 /**
- * @param {{ nodeEnv: string, demoMode: boolean, fieldEncryptionKey: string, selfSignupRole?: string }} cfg
+ * @param {{ nodeEnv: string, demoMode: boolean, fieldEncryptionKey?: string, fieldEncryptionKeys?: string,
+ *   selfSignupRole?: string, mongoUriSet?: boolean, firebaseConfigured?: boolean, clientOrigin?: string,
+ *   clientOriginSet?: boolean, appUrl?: string, mailConfigured?: boolean, bootstrapAdminEmails?: string[] }} cfg
+ *   Optional fields are only checked when present (so callers can test one rule at a time).
  * @returns {{ errors: string[], warnings: string[] }}
  */
 export function bootConfigProblems(cfg) {
   const isProd = cfg.nodeEnv === 'production';
-  const errors = [];
-  const warnings = [];
-  if (isProd && cfg.demoMode) {
-    errors.push('DEMO_MODE=true is not allowed when NODE_ENV=production (demo tokens let anyone sign in as any email).');
-  }
-  const key = keyProblem(cfg.fieldEncryptionKey);
+  const errors = isProd ? productionErrors(cfg) : [];
+  const warnings = isProd ? productionWarnings(cfg) : [];
+  const key = keyringProblem(cfg);
   if (key && isProd) errors.push(`${key} Messages and safety data would be stored unencrypted.`);
   else if (key) warnings.push(`${key} Sensitive fields will be stored in plain text (development only).`);
   if (cfg.selfSignupRole && cfg.selfSignupRole !== SELF_SIGNUP_ROLE) {

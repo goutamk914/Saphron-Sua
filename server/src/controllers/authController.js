@@ -32,9 +32,14 @@ export const updateMe = asyncHandler(async (req, res) => {
   res.json({ user: req.user.toSafeJSON() });
 });
 
-// GET /api/auth/config - public, tells the client whether demo mode is on.
+const DEMO_ACCOUNTS_MAX = 20;
+
+// GET /api/auth/config - public, tells the client whether demo mode is on (and, only then,
+// which demo accounts exist so the sign-in page can offer them).
 export const getPublicConfig = (_req, res) => {
-  res.json({ demoMode: env.demoMode });
+  if (!env.demoMode) return res.json({ demoMode: false });
+  const demoAccounts = String(process.env.DEMO_ACCOUNTS || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, DEMO_ACCOUNTS_MAX);
+  return res.json({ demoMode: true, demoAccounts });
 };
 
 // GET /api/auth/org - the current organization (school), for header/branding.

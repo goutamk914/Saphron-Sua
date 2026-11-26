@@ -1,5 +1,5 @@
 // Messages page: conversation list + live thread, wired to realtime events.
-import { el, icon, pageHead, onUnmount, setUpdater } from '../../ui.js';
+import { el, pageHead, onUnmount, setUpdater } from '../../ui.js';
 import { navigate } from '../../router.js';
 import { on } from '../../realtime.js';
 import { isDisabled } from '../../settingsStore.js';
@@ -12,11 +12,11 @@ function headerActions(list) {
   const newGroup = isDisabled('groups.create') ? null : el('button', {
     class: 'btn btn--ghost',
     onclick: () => openNewGroup({ onCreated: (conversation) => { list.upsert(conversation); navigate('/messages/' + conversation._id); } }),
-  }, [el('span', { 'aria-hidden': 'true', html: icon('users', 16) }), 'New group']);
+  }, [el('span', { 'aria-hidden': 'true', icon: ['users', 16] }), 'New group']);
   const newDm = el('button', {
     class: 'btn btn--primary',
     onclick: () => openNewMessage({ onCreated: (id) => { list.load(); navigate('/messages/' + id); } }),
-  }, [el('span', { 'aria-hidden': 'true', html: icon('plus', 16) }), 'New message']);
+  }, [el('span', { 'aria-hidden': 'true', icon: ['plus', 16] }), 'New message']);
   return [newGroup, newDm];
 }
 

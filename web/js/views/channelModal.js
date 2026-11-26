@@ -1,6 +1,6 @@
 // "New channel" / "Edit channel" modal for announcement boards (admins and teachers).
 import { el, modal, toast, field } from '../ui.js';
-import { api } from '../api.js';
+import { api, seg } from '../api.js';
 import { recipientPicker } from './messages/compose.js';
 
 const KINDS = [['announcement', 'School announcements'], ['pta', 'PTA'], ['class', 'Class']];
@@ -77,7 +77,7 @@ export function openChannelModal({ profile, channel, onSaved }) {
     if (channel && !payload.managerIds.length) delete payload.managerIds;
     submit.disabled = true;
     try {
-      const res = channel ? await api.patch('/channels/' + channel._id, payload) : await api.post('/channels', payload);
+      const res = channel ? await api.patch('/channels/' + seg(channel._id), payload) : await api.post('/channels', payload);
       m.close();
       toast(channel ? 'Channel updated' : 'Channel created');
       onSaved(res.channel);

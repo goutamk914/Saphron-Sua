@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { safePhotoURL, withSafePhoto } from '../utils/profile.js';
 
 const { Schema } = mongoose;
 
@@ -44,7 +45,7 @@ const userSchema = new Schema(
     firebaseUid: { type: String, unique: true, sparse: true, index: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     displayName: { type: String, required: true, trim: true },
-    photoURL: { type: String, default: '' },
+    photoURL: { type: String, default: '', set: safePhotoURL },
     role: { type: String, enum: ROLES, required: true, index: true },
 
     // Org scoping - supports multi-school deployments later.
@@ -58,6 +59,9 @@ const userSchema = new Schema(
     // Parents -> their children (students); Students -> their parents/guardians.
     children: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     guardians: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    // Parent: newly added guardian links of a child who already had guardians are held
+    // (no /api/family access) until `until`, while existing guardians are notified.
+    guardianHolds: [{ _id: false, child: { type: Schema.Types.ObjectId, ref: 'User' }, until: { type: Date } }],
     // Teacher -> classrooms they own (denormalized convenience)
     teachesClassrooms: [{ type: Schema.Types.ObjectId, ref: 'Classroom' }],
 
@@ -78,6 +82,8 @@ const userSchema = new Schema(
     // first-user bootstrap atomic: two concurrent first sign-ins cannot both win.
     bootstrapOwner: { type: Boolean, unique: true, sparse: true },
     lastLoginAt: { type: Date },
+    // Set when an account is anonymized after an approved deletion request.
+    deletedAt: { type: Date },
   },
   { timestamps: true, minimize: false }
 );
@@ -89,6 +95,9 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
   const obj = this.toObject({ versionKey: false });
   delete obj.firebaseUid;
   delete obj.pushSubscriptions;
+  delete obj.guardianHolds;
+  obj.photoURL = safePhotoURL(obj.photoURL);
+  if (Array.isArray(obj.children)) obj.children = obj.children.map(withSafePhoto);
   return obj;
 };
 

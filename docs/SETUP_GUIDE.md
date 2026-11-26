@@ -172,7 +172,7 @@ The backend needs a private "service account" key to verify logins.
    ```
 3. Replace `<password>` with the password from step C2, and add the database name `saphron_sua` right before the `?`:
    ```
-   mongodb+srv://sua_app:MyPass123@cluster0.xxxxx.mongodb.net/saphron_sua?retryWrites=true&w=majority
+   mongodb+srv://sua_app:<your-password>@cluster0.xxxxx.mongodb.net/saphron_sua?retryWrites=true&w=majority
    ```
 4. Paste that whole string into `server/.env` as `MONGODB_URI=...`
    **You should see** no error when you next run `npm run seed` (Part A6).

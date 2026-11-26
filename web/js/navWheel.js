@@ -3,7 +3,7 @@
 // small "dock" showing the current page; near the pointer (or on click / tap / keyboard focus)
 // it opens into a rotary dial of pages that can be dragged, flicked, scrolled or stepped with
 // the arrow keys. Geometry + physics live in navWheelGeometry.js; this file owns DOM + input.
-import { el, icon } from './ui.js';
+import { el, setIcon } from './ui.js';
 import {
   computeGeometry, itemPose, tickRotation, ticksSvg, matchCurrent, nearestPosFor, mod,
   distanceToRect, radialDistance, springStep, isSettled, pushSample, sampleVelocity, flickTarget,
@@ -111,7 +111,7 @@ function buildDom(w) {
 function buildItem(it, i) {
   const fill = el('span', { class: 'nw-item__fill', 'aria-hidden': 'true' });
   const badge = el('span', { class: 'nw-badge nw-item__badge', 'aria-hidden': 'true', hidden: true });
-  const disc = el('span', { class: 'nw-item__disc', html: icon(it.ic, 22) });
+  const disc = el('span', { class: 'nw-item__disc', icon: [it.ic, 22] });
   disc.prepend(fill);
   disc.append(badge);
   const label = el('span', { class: 'nw-item__lbl', text: it.label });
@@ -321,7 +321,7 @@ function renderDock(w) {
   const { s, dom, list, n } = w;
   const cur = list[s.currentIdx] || null;
   const badgeOf = (i) => s.badges.get(list[i].to) || 0;
-  dom.dockIco.innerHTML = icon(cur ? cur.ic : 'menu', 20);
+  setIcon(dom.dockIco, cur ? cur.ic : 'menu', 20);
   dom.dockLbl.textContent = cur ? cur.label : 'Menu';
   dom.dots.forEach((dot, k) => {
     const offset = dockNeighbourOffset(k, DOCK_NEIGHBOURS);

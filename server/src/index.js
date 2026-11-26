@@ -2,8 +2,10 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import { connectWithRetry, disconnectDB } from './config/db.js';
-import { initFirebase } from './config/firebase.js';
-import { createApp, LANDING_DIR, WEB_DIR } from './app.js';
+import { initFirebase, firebaseKeyFileExists, hasFirebaseEnvCredentials } from './config/firebase.js';
+import { isMailConfigured } from './utils/mailer.js';
+import { checkBootstrapReadiness } from './services/accounts/provision.js';
+import { createApp } from './app.js';
 import { initRealtime } from './realtime/index.js';
 import { enforceBootConfig } from './config/guards.js';
 
@@ -11,7 +13,8 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 let shuttingDown = false;
 
 process.on('unhandledRejection', (reason) => {
-  console.error('[process] unhandled promise rejection:', reason);
+  // Logged without payloads (no PII); the process keeps serving (fire-and-forget work is isolated).
+  console.error(`[process] unhandled promise rejection: ${reason?.name || 'Error'}: ${String(reason?.message || reason).slice(0, 200)}`);
 });
 
 process.on('uncaughtException', (err) => {
@@ -50,20 +53,28 @@ function installShutdown(server, io) {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
+/** Everything the boot guards look at (no secrets are logged, only problems). */
+function bootConfig() {
+  return {
+    ...env,
+    firebaseConfigured: env.demoMode || firebaseKeyFileExists() || hasFirebaseEnvCredentials(),
+    mailConfigured: isMailConfigured(),
+  };
+}
+
 function start() {
-  if (!enforceBootConfig(env)) return;
+  if (!enforceBootConfig(bootConfig())) return;
   initFirebase();
   const app = createApp();
   const server = http.createServer(app);
   const io = initRealtime(server);
   installShutdown(server, io);
   server.listen(env.port, () => {
-    console.log(`[server] Saphron Sua running on http://localhost:${env.port} (demoMode=${env.demoMode})`);
-    console.log(`[server] Landing at "/"  (${LANDING_DIR})`);
-    console.log(`[server] App at "/app"   (${WEB_DIR})`);
+    console.log(`[server] Saphron Sua listening on port ${env.port} (demoMode=${env.demoMode})`);
+    console.log(`[server] Landing at "/", app at "/app"`);
   });
   // The HTTP server is already listening; the DB connects (and retries) in the background.
-  connectWithRetry();
+  connectWithRetry().then((conn) => (conn ? checkBootstrapReadiness() : null));
 }
 
 start();

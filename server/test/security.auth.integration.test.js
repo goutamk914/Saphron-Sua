@@ -1,4 +1,4 @@
-import { bootApp, onboard, ADMIN, S1, P1 } from './helpers/harness.js';
+import { bootApp, onboard, ADMIN, T1, S1, P1 } from './helpers/harness.js';
 import { test, describe, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -35,7 +35,7 @@ describe('C-1: account takeover via unverified email', () => {
     const identity = identityFromDecoded({ uid: 'u1', email: 'A@B.org', email_verified: true, exp: 123, firebase: { sign_in_provider: 'google.com' } });
     const unverified = identityFromDecoded({ uid: 'u2', email: 'c@d.org' });
     // Assert
-    assert.deepEqual(identity, { uid: 'u1', email: 'a@b.org', name: '', picture: '', emailVerified: true, signInProvider: 'google.com', exp: 123 });
+    assert.deepEqual(identity, { uid: 'u1', email: 'a@b.org', name: '', picture: '', emailVerified: true, signInProvider: 'google.com', secondFactor: '', exp: 123 });
     assert.equal(unverified.emailVerified, false);
   });
 
@@ -238,23 +238,36 @@ describe('M-8: profile spoofing', () => {
     assert.equal(blank.status, 400);
   });
 
-  test('photoURL must be https and at most 500 characters', async () => {
+  test('photoURL must be https, at most 500 characters, and on an allowed photo host', async () => {
     // Act
-    const http = await app.as(P1).patch('/auth/me', { photoURL: 'http://example.org/a.png' });
+    const http = await app.as(P1).patch('/auth/me', { photoURL: 'http://lh3.googleusercontent.com/a.png' });
     const js = await app.as(P1).patch('/auth/me', { photoURL: 'javascript:alert(1)' });
-    const long = await app.as(P1).patch('/auth/me', { photoURL: `https://example.org/${'a'.repeat(500)}` });
-    const ok = await app.as(P1).patch('/auth/me', { photoURL: 'https://example.org/a.png' });
+    const long = await app.as(P1).patch('/auth/me', { photoURL: `https://lh3.googleusercontent.com/${'a'.repeat(500)}` });
+    const tracker = await app.as(P1).patch('/auth/me', { photoURL: 'https://evil.example/pixel.png' });
+    const ok = await app.as(P1).patch('/auth/me', { photoURL: 'https://lh3.googleusercontent.com/a/photo.png' });
     // Assert
     assert.equal(http.status, 400);
     assert.equal(js.status, 400);
     assert.equal(long.status, 400);
-    assert.equal(ok.body.user.photoURL, 'https://example.org/a.png');
+    assert.equal(tracker.status, 400);
+    assert.equal(ok.body.user.photoURL, 'https://lh3.googleusercontent.com/a/photo.png');
+  });
+
+  test('a disallowed photoURL already stored is stripped on read', async () => {
+    // Arrange
+    await app.models.User.collection.updateOne({ email: P1 }, { $set: { photoURL: 'https://evil.example/pixel.png' } });
+    // Act
+    const me = await app.as(P1).get('/auth/me');
+    const recipients = await app.as(T1).get('/messages/recipients?q=Pat');
+    // Assert
+    assert.equal(me.body.user.photoURL, '');
+    assert.ok(recipients.body.recipients.every((r) => r.photoURL === ''));
   });
 
   test('students cannot change their own name or photo', async () => {
     // Act
     const name = await app.as(S1).patch('/auth/me', { displayName: 'Principal Smith' });
-    const photo = await app.as(S1).patch('/auth/me', { photoURL: 'https://example.org/a.png' });
+    const photo = await app.as(S1).patch('/auth/me', { photoURL: 'https://lh3.googleusercontent.com/a.png' });
     // Assert
     assert.equal(name.status, 403);
     assert.equal(photo.status, 403);

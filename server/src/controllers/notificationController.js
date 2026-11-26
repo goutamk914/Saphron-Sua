@@ -1,7 +1,7 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
-import { publicVapidKey } from '../utils/push.js';
+import { publicVapidKey, isAllowedPushEndpoint } from '../utils/push.js';
 import { assertId } from '../utils/validate.js';
 
 // GET /api/notifications
@@ -34,16 +34,15 @@ export const markAllRead = asyncHandler(async (req, res) => {
 });
 
 // ---- Web push ----
-const PUSH_SUBSCRIPTIONS_MAX = 10;
+const PUSH_SUBSCRIPTIONS_MAX = 5;
 const URL_MAX = 2048;
 const KEY_MAX = 512;
-
 function parseSubscription(sub) {
   const ok = sub && typeof sub === 'object'
-    && typeof sub.endpoint === 'string' && /^https:\/\//.test(sub.endpoint) && sub.endpoint.length <= URL_MAX
+    && isAllowedPushEndpoint(sub.endpoint)
     && typeof sub.keys?.p256dh === 'string' && sub.keys.p256dh.length <= KEY_MAX
     && typeof sub.keys?.auth === 'string' && sub.keys.auth.length <= KEY_MAX;
-  if (!ok) throw httpError(400, 'subscription must be a PushSubscription JSON with an https endpoint and keys.');
+  if (!ok) throw httpError(400, 'subscription must be a PushSubscription JSON with keys and an https endpoint on a known push service.');
   return { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, createdAt: new Date() };
 }
 

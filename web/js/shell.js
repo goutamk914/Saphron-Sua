@@ -1,15 +1,13 @@
 // Persistent app shell: floating glass topbar + the glass nav wheel (top-centre).
 // Built once per signed-in user and kept across route changes; only the content area swaps.
-import { el, icon, avatar, iconLabel } from './ui.js';
+import { el, setIcon, avatar, iconLabel } from './ui.js';
 import { navigate } from './router.js';
-import { logout } from './auth.js';
+import { signOutEverywhere } from './signout.js';
 import { toggleTheme, currentTheme } from './theme.js';
 import { api } from './api.js';
 import { navItemsFor, navRootFor } from './nav.js';
 import { getSettings, onSettings, patchSettings } from './settingsStore.js';
 import { onCounts, getCounts } from './notifier.js';
-import { unsubscribePush } from './push.js';
-import { endSession } from './session.js';
 
 let shell = null;
 
@@ -36,7 +34,7 @@ function brand() {
 
 function themeButton() {
   const btn = el('button', { class: 'iconbtn topbar__theme', 'aria-label': 'Toggle dark mode' });
-  const paint = () => { btn.innerHTML = icon(currentTheme() === 'dark' ? 'sun' : 'moon'); btn.title = currentTheme() === 'dark' ? 'Light mode' : 'Dark mode'; };
+  const paint = () => { setIcon(btn, currentTheme() === 'dark' ? 'sun' : 'moon'); btn.title = currentTheme() === 'dark' ? 'Light mode' : 'Dark mode'; };
   btn.addEventListener('click', () => {
     const next = toggleTheme();
     paint();
@@ -49,7 +47,7 @@ function themeButton() {
 
 function bellButton() {
   const badge = el('span', { class: 'badge-dot', hidden: true });
-  const bell = el('a', { href: '#/notifications', class: 'iconbtn iconbtn--badge', 'aria-label': 'Notifications', html: icon('bell') }, []);
+  const bell = el('a', { href: '#/notifications', class: 'iconbtn iconbtn--badge', 'aria-label': 'Notifications', icon: 'bell' }, []);
   bell.appendChild(badge);
   const update = (n) => {
     badge.hidden = !n;
@@ -61,7 +59,7 @@ function bellButton() {
 
 function accountMenu(profile) {
   const panel = el('div', { class: 'usermenu__panel glass', hidden: true, role: 'menu' });
-  const btn = el('button', { class: 'usermenu__btn', 'aria-label': 'Account menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, avatar(profile.displayName || '?', 34));
+  const btn = el('button', { class: 'usermenu__btn', 'aria-label': 'Account menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, avatar(profile.displayName || '?', 34, profile.photoURL));
   const toggle = (force) => {
     const show = force === undefined ? panel.hidden : force;
     panel.hidden = !show;
@@ -71,7 +69,7 @@ function accountMenu(profile) {
   const item = (ic, label, onclick) => el('button', { class: 'usermenu__item', role: 'menuitem', onclick: () => { toggle(false); onclick(); } }, iconLabel(ic, label, 16));
   panel.append(
     el('div', { class: 'usermenu__head' }, [
-      avatar(profile.displayName || '?', 40),
+      avatar(profile.displayName || '?', 40, profile.photoURL),
       el('div', { class: 'usermenu__who' }, [el('b', { text: profile.displayName || '' }), el('small', { class: 'helper', text: profile.email || '' })]),
     ]),
     el('div', { class: 'usermenu__role' }, el('span', { class: 'chip chip--gold', text: profile.role })),
@@ -79,7 +77,7 @@ function accountMenu(profile) {
     item('settings', 'Settings', () => navigate('/settings')),
     item('bell', 'Notifications', () => navigate('/notifications')),
     item('moon', 'Switch light / dark', () => { const next = toggleTheme(); patchSettings({ 'appearance.theme': next }).catch(() => {}); }),
-    item('logout', 'Sign out', async () => { await unsubscribePush(); endSession(); await logout(); navigate('/login'); }),
+    item('logout', 'Sign out', async () => { await signOutEverywhere(); navigate('/login'); }),
   );
   btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggle(false); btn.focus(); } });
@@ -93,7 +91,7 @@ function accountMenu(profile) {
 function fallbackNav(items) {
   const panel = el('nav', { class: 'fallnav glass', hidden: true, 'aria-label': 'Main' },
     items.map((n) => el('a', { href: '#' + n.to, class: 'fallnav__item', onclick: () => { panel.hidden = true; } }, iconLabel(n.ic, n.label, 16))));
-  const btn = el('button', { class: 'iconbtn', 'aria-label': 'Open navigation', html: icon('menu'), onclick: (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; } });
+  const btn = el('button', { class: 'iconbtn', 'aria-label': 'Open navigation', icon: 'menu', onclick: (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; } });
   return el('div', { class: 'fallnav-wrap' }, [btn, panel]);
 }
 

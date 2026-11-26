@@ -4,6 +4,7 @@ import { classroomIdsFor, isInAudience, canPostTo } from './channelService.js';
 import { shapeConversation, PARTICIPANT_FIELDS } from './messaging/shape.js';
 import { findConversation } from './messaging/access.js';
 
+const CHANNELS_MAX = 500;
 const schoolScope = (schoolId) => (schoolId ? { $or: [{ school: schoolId }, { school: null }] } : {});
 
 /** { inAudience, canPost } for a channel conversation. */
@@ -16,7 +17,7 @@ export async function channelAccess(user, convo, myRooms) {
 /** Channels whose audience includes the user, shaped with canPost. */
 export async function listChannelsFor(user) {
   const [channels, rooms] = await Promise.all([
-    Conversation.find({ type: 'channel', ...schoolScope(user.school) }).sort({ lastMessageAt: -1 })
+    Conversation.find({ type: 'channel', ...schoolScope(user.school) }).sort({ lastMessageAt: -1 }).limit(CHANNELS_MAX)
       .populate('participants', PARTICIPANT_FIELDS).lean(),
     classroomIdsFor(user),
   ]);

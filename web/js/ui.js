@@ -1,34 +1,93 @@
 // Tiny DOM + UX helpers (no framework).
-// `el()` sets text via textContent; only pass trusted, static markup through `html`.
+// `el()` never parses markup: text goes through textContent, icons through the `icon` key
+// (names from the ICONS map only), and URL/handler attributes are checked before they are set.
+
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'cite', 'background', 'xlink:href']);
+const BLOCKED_ATTRS = new Set(['srcdoc']);
+const URL_SCHEME_RX = /^([a-z][a-z0-9+.-]*):/i;
+const SAFE_DATA_IMAGE_RX = /^data:image\/(png|jpe?g|gif|webp|avif);/i;
+// Browsers ignore ASCII whitespace/control characters inside a URL scheme ("java\tscript:").
+const URL_IGNORED_CHARS_RX = /[\u0000-\u0020\u007f-\u009f]/g;
+
+/** True for relative URLs, "#..." and http(s); data:image/* only for `src`. */
+export function isSafeUrl(value, attr = 'href') {
+  const v = String(value).replace(URL_IGNORED_CHARS_RX, '');
+  const scheme = URL_SCHEME_RX.exec(v);
+  if (!scheme) return true;
+  if (/^https?$/i.test(scheme[1])) return true;
+  return attr === 'src' && SAFE_DATA_IMAGE_RX.test(v);
+}
+
+function setAttr(node, k, v) {
+  const name = k.toLowerCase();
+  if (name.startsWith('on') || BLOCKED_ATTRS.has(name)) { console.warn('[ui] blocked attribute', k); return; }
+  if (URL_ATTRS.has(name) && !isSafeUrl(v, name)) { console.warn('[ui] blocked unsafe URL in', k); return; }
+  node.setAttribute(k, v === true ? '' : String(v));
+}
+
+function applyAttr(node, k, v) {
+  if (k === 'class') node.className = v;
+  else if (k === 'text') node.textContent = v;
+  else if (k === 'style') node.style.cssText = v;
+  else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+  else if (k === 'dataset') Object.assign(node.dataset, v);
+  else if (k === 'value' && 'value' in node) node.value = v;
+  else if (k === 'checked' || k === 'selected' || k === 'disabled') { node[k] = Boolean(v); if (v) node.setAttribute(k, ''); }
+  else setAttr(node, k, v);
+}
+
+/**
+ * Create an element. attrs: class, text, style (cssText), dataset, on<event> (functions only),
+ * icon ('name' or ['name', size]; prepended before text/children), plus plain attributes.
+ */
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
+  let iconSpec = null;
   for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'html') throw new TypeError('el(): raw HTML is not supported; use text, icon or child nodes');
     if (v == null || v === false) continue;
-    if (k === 'class') node.className = v;
-    else if (k === 'html') node.innerHTML = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k === 'dataset') Object.assign(node.dataset, v);
-    else if (k === 'value' && 'value' in node) node.value = v;
-    else if (k === 'checked' || k === 'selected' || k === 'disabled') { node[k] = Boolean(v); if (v) node.setAttribute(k, ''); }
-    else node.setAttribute(k, v === true ? '' : v);
+    if (k === 'icon') iconSpec = v;
+    else applyAttr(node, k, v);
   }
   (Array.isArray(children) ? children : [children]).forEach((c) => {
     if (c == null || c === false) return;
     node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
   });
+  if (iconSpec) {
+    const [name, size] = Array.isArray(iconSpec) ? iconSpec : [iconSpec];
+    const svg = iconNode(name, size);
+    if (svg) node.insertBefore(svg, node.firstChild);
+  }
   return node;
 }
 export const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
 export const initials = (name = '?') => (name || '?').trim().split(/\s+/).map((w) => (w.match(/[\p{L}\p{N}]/u) || [''])[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '?';
 
-export function avatar(name, size = 40) {
-  return el('div', { class: 'avatar', 'aria-hidden': 'true', style: `width:${size}px;height:${size}px;font-size:${size * 0.38}px`, text: initials(name) });
+// Remote avatars are only loaded from the identity providers' photo hosts (also in the CSP img-src);
+// anything else falls back to initials so a profile cannot make viewers fetch an arbitrary URL.
+const AVATAR_HOSTS = new Set(['lh3.googleusercontent.com', 'graph.microsoft.com']);
+export function safeAvatarUrl(url) {
+  if (typeof url !== 'string' || !url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && AVATAR_HOSTS.has(u.hostname) && !u.username && !u.password ? u.href : null;
+  } catch { return null; }
 }
 
-/** Icon + text label as nodes (keeps user text out of innerHTML). */
+export function avatar(name, size = 40, photoURL = null) {
+  const px = Number(size) || 40;
+  const box = `width:${px}px;height:${px}px;font-size:${px * 0.38}px`;
+  const src = safeAvatarUrl(photoURL);
+  const fallback = () => el('div', { class: 'avatar', 'aria-hidden': 'true', style: box, text: initials(name) });
+  if (!src) return fallback();
+  const img = el('img', { class: 'avatar', src, alt: '', 'aria-hidden': 'true', referrerpolicy: 'no-referrer', loading: 'lazy', decoding: 'async', width: String(px), height: String(px), style: box });
+  img.addEventListener('error', () => img.replaceWith(fallback()), { once: true });
+  return img;
+}
+
+/** Icon + text label as nodes. */
 export function iconLabel(ic, label, size = 16) {
-  return [el('span', { class: 'ic', 'aria-hidden': 'true', html: icon(ic, size) }), el('span', { text: label })];
+  return [el('span', { class: 'ic', 'aria-hidden': 'true', icon: [ic, size] }), el('span', { text: label })];
 }
 
 // ---------- view lifecycle ----------
@@ -76,7 +135,7 @@ export function modal({ title, body, footer, size, onClose }) {
   const box = el('div', { class: 'modal' + (size ? ' modal--' + size : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
     el('div', { class: 'modal__head' }, [
       el('h3', { id: titleId, text: title }),
-      el('button', { class: 'iconbtn', 'aria-label': 'Close', html: icon('x'), onclick: close }),
+      el('button', { class: 'iconbtn', 'aria-label': 'Close', icon: 'x', onclick: close }),
     ]),
     el('div', { class: 'modal__body' }, body),
     footer ? el('div', { class: 'modal__foot' }, footer) : null,
@@ -179,6 +238,27 @@ const ICONS = {
   flag: '<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',
   link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
 };
+const ICON_MIN_PX = 8;
+const ICON_MAX_PX = 64;
+const iconPx = (size) => Math.min(ICON_MAX_PX, Math.max(ICON_MIN_PX, Math.round(Number(size) || 18)));
+const hasIcon = (name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(ICONS, name);
+
+/** SVG markup for a known icon (static map only; unknown names render an empty svg). */
 export function icon(name, size = 18) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  const px = iconPx(size);
+  return `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${hasIcon(name) ? ICONS[name] : ''}</svg>`;
+}
+
+/** The icon as an SVG element (parsed from the static ICONS map only); null for unknown names. */
+export function iconNode(name, size = 18) {
+  if (!hasIcon(name)) { console.warn('[ui] unknown icon', name); return null; }
+  const t = document.createElement('template');
+  t.innerHTML = icon(name, size);
+  return t.content.firstElementChild;
+}
+
+/** Replace a node's content with an icon (e.g. toggling a button's glyph). */
+export function setIcon(node, name, size) {
+  const svg = iconNode(name, size);
+  node.replaceChildren(...(svg ? [svg] : []));
 }

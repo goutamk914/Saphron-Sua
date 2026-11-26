@@ -1,4 +1,5 @@
 import User from '../../models/User.js';
+import { addGuardianLinks } from '../accounts/guardianLinks.js';
 
 const DEFAULT_PARENT_NAME = (email) => email.split('@')[0];
 
@@ -11,28 +12,21 @@ function updateFor(existing, p, schoolId) {
 }
 
 /**
- * Upsert validated people by email (rows must already be de-duplicated).
+ * Upsert validated people by email in one bulk write (rows must already be de-duplicated).
  * @param {{ row: number, person: object }[]} rows
  * @returns {Promise<{ byEmail: Map<string, object>, created: number, updated: number }>}
  */
 export async function upsertPeople(rows, schoolId) {
-  const existing = await User.find({ email: { $in: rows.map((r) => r.person.email) } }).lean();
+  const emails = rows.map((r) => r.person.email);
+  const existing = await User.find({ email: { $in: emails } }).lean();
   const known = new Map(existing.map((u) => [u.email, u]));
-  const byEmail = new Map();
-  let created = 0;
-  for (const { person: p } of rows) {
-    const prior = known.get(p.email);
-    if (prior) {
-      const set = updateFor(prior, p, schoolId);
-      await User.updateOne({ _id: prior._id }, { $set: set });
-      byEmail.set(p.email, { ...prior, ...set });
-    } else {
-      const doc = await User.create({ email: p.email, displayName: p.name, role: p.role, gradeLevel: p.grade || undefined, school: schoolId });
-      byEmail.set(p.email, doc.toObject());
-      created += 1;
-    }
-  }
-  return { byEmail, created, updated: rows.length - created };
+  const ops = rows.map(({ person: p }) => (known.has(p.email)
+    ? { updateOne: { filter: { _id: known.get(p.email)._id }, update: { $set: updateFor(known.get(p.email), p, schoolId) } } }
+    : { insertOne: { document: { email: p.email, displayName: p.name, role: p.role, gradeLevel: p.grade || undefined, school: schoolId } } }));
+  if (ops.length) await User.bulkWrite(ops, { ordered: false });
+  const after = await User.find({ email: { $in: emails } }).lean();
+  const created = rows.length - known.size;
+  return { byEmail: new Map(after.map((u) => [u.email, u])), created, updated: known.size };
 }
 
 async function findOrCreateGuardian(email, byEmail, schoolId) {
@@ -49,15 +43,8 @@ async function findOrCreateGuardian(email, byEmail, schoolId) {
   return { user, created: true };
 }
 
-export async function linkGuardian(studentId, parentId) {
-  await Promise.all([
-    User.updateOne({ _id: studentId }, { $addToSet: { guardians: parentId } }),
-    User.updateOne({ _id: parentId }, { $addToSet: { children: studentId } }),
-  ]);
-}
-
 /** Link guardianEmails on student rows (both directions). Unknown guardians become parent accounts. */
-export async function linkGuardians(rows, byEmail, schoolId) {
+export async function linkGuardians(rows, byEmail, schoolId, ctx = {}) {
   const errors = [];
   let created = 0;
   for (const { row, person: p } of rows) {
@@ -71,7 +58,7 @@ export async function linkGuardians(rows, byEmail, schoolId) {
       const { user, created: isNew } = await findOrCreateGuardian(email, byEmail, schoolId);
       created += isNew ? 1 : 0;
       if (user.role !== 'parent') errors.push({ row, message: `${email} is not a parent account.` });
-      else await linkGuardian(student._id, user._id);
+      else await addGuardianLinks({ ...ctx, source: 'import', reason: ctx.reason || 'roster import' }, student._id, [user._id]);
     }
   }
   return { created, errors };

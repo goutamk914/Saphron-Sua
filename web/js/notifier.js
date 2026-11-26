@@ -1,9 +1,10 @@
 // iOS-style in-app notification banners, soft chime, system notifications and live badge counts.
 import { on } from './realtime.js';
-import { api } from './api.js';
-import { el, icon } from './ui.js';
+import { api, seg } from './api.js';
+import { el } from './ui.js';
 import { navigate, currentPath } from './router.js';
 import { showSystemNotification } from './push.js';
+import { safeLink, bannerText, systemNotificationText } from './links.js';
 
 const BANNER_MS = 6000;
 const MAX_BANNERS = 3;
@@ -107,7 +108,7 @@ function attachSwipe(node) {
 export function showBanner({ title, body, link, onOpen }) {
   const root = bannerRoot();
   while (root.children.length >= MAX_BANNERS) root.firstElementChild.remove();
-  const closeBtn = el('button', { class: 'banner__close', 'aria-label': 'Dismiss notification', html: icon('x', 14) });
+  const closeBtn = el('button', { class: 'banner__close', 'aria-label': 'Dismiss notification', icon: ['x', 14] });
   const node = el('div', { class: 'banner', role: 'status', tabindex: '0' }, [
     el('img', { class: 'banner__icon', src: 'assets/logo.webp', alt: '' }),
     el('div', { class: 'banner__main' }, [
@@ -117,7 +118,8 @@ export function showBanner({ title, body, link, onOpen }) {
     ]),
     closeBtn,
   ]);
-  const open = () => { if (node.dataset.swiped) return; dismiss(node); if (onOpen) onOpen(); if (link) navigate(link); };
+  const target = safeLink(link);
+  const open = () => { if (node.dataset.swiped) return; dismiss(node); if (onOpen) onOpen(); if (target) navigate(target); };
   closeBtn.addEventListener('click', (e) => { e.stopPropagation(); dismiss(node); });
   node.addEventListener('click', open);
   node.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); if (e.key === 'Escape') dismiss(node); });
@@ -135,15 +137,15 @@ function handleNotification(payload) {
   if (!n) return;
   const delivery = { banner: true, sound: true, desktop: true, preview: true, ...(payload.delivery || {}) };
   bump('notifications');
-  const viewingTarget = n.link && currentPath() === n.link && !document.hidden;
+  const link = safeLink(n.link);
+  const viewingTarget = link && currentPath() === link && !document.hidden;
   if (viewingTarget) return;
-  const body = delivery.preview ? n.body : '';
-  const markRead = () => api.post('/notifications/' + n._id + '/read').then(() => refreshCounts(['notifications'])).catch(() => {});
+  const markRead = () => api.post('/notifications/' + seg(n._id) + '/read').then(() => refreshCounts(['notifications'])).catch(() => {});
   if (document.hidden) {
-    if (delivery.desktop) showSystemNotification({ title: n.title, body: delivery.preview ? n.body : 'Open Saphron Sua to read it.', link: n.link, tag: n._id });
+    if (delivery.desktop) showSystemNotification({ ...systemNotificationText(n, delivery), link, tag: n._id });
     return;
   }
-  if (delivery.banner) showBanner({ title: n.title, body, link: n.link, onOpen: markRead });
+  if (delivery.banner) showBanner({ ...bannerText(n, delivery), link, onOpen: markRead });
   if (delivery.sound) chime();
 }
 

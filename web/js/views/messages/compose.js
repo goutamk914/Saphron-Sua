@@ -1,8 +1,9 @@
 // New DM / new group modals with recipient search and multi-select chips.
-import { el, icon, avatar, modal, toast, field, errorBox } from '../../ui.js';
+import { el, avatar, modal, toast, field, errorBox } from '../../ui.js';
 import { api } from '../../api.js';
 
 const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_MIN_CHARS = 2;
 
 /**
  * Searchable recipient picker (GET /api/messages/recipients?q=).
@@ -21,7 +22,7 @@ export function recipientPicker({ multi, exclude = [], onChange }) {
     selected = next;
     chips.replaceChildren(...selected.map((r) => el('span', { class: 'chip chip--gold chip--removable' }, [
       el('span', { text: r.displayName }),
-      el('button', { class: 'chip__x', 'aria-label': 'Remove ' + r.displayName, html: icon('x', 12), onclick: () => setSelected(selected.filter((x) => x._id !== r._id)) }),
+      el('button', { class: 'chip__x', 'aria-label': 'Remove ' + r.displayName, icon: ['x', 12], onclick: () => setSelected(selected.filter((x) => x._id !== r._id)) }),
     ])));
     [...results.children].forEach((n) => { if (n.dataset.id) n.setAttribute('aria-selected', String(selected.some((x) => x._id === n.dataset.id))); });
     if (onChange) onChange(selected);
@@ -34,13 +35,18 @@ export function recipientPicker({ multi, exclude = [], onChange }) {
     const relation = r.relation && r.relation.toLowerCase() !== (r.role || '').toLowerCase() ? r.relation : '';
     const meta = [r.role, r.gradeLevel ? 'Grade ' + r.gradeLevel : '', relation].filter(Boolean).join(' · ');
     return el('button', { type: 'button', class: 'picker__row', role: 'option', 'aria-selected': String(isSelected(r)), dataset: { id: r._id }, onclick: () => toggle(r) }, [
-      avatar(r.displayName, 34),
+      avatar(r.displayName, 34, r.photoURL),
       el('span', { class: 'picker__who' }, [el('b', { text: r.displayName }), el('small', { class: 'helper', text: meta })]),
-      el('span', { class: 'picker__check', 'aria-hidden': 'true', html: icon('check', 16) }),
+      el('span', { class: 'picker__check', 'aria-hidden': 'true', icon: ['check', 16] }),
     ]);
   }
   async function search() {
     const mySeq = ++seq;
+    // The server rejects 1-character searches for students; empty still lists contacts.
+    if (input.value.trim().length === 1) {
+      results.replaceChildren(el('div', { class: 'helper picker__none', text: 'Type at least ' + SEARCH_MIN_CHARS + ' characters to search.' }));
+      return;
+    }
     try {
       const { recipients = [] } = await api.get('/messages/recipients?q=' + encodeURIComponent(input.value.trim()));
       if (mySeq !== seq) return;

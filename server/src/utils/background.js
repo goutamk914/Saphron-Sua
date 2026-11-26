@@ -5,7 +5,7 @@ const pending = new Set();
 export function runInBackground(label, fn) {
   const task = Promise.resolve()
     .then(fn)
-    .catch((err) => console.error(`[background:${label}] failed:`, err))
+    .catch((err) => console.error(`[background:${label}] failed: ${err?.name || 'Error'}: ${String(err?.message || '').slice(0, 200)}`))
     .finally(() => pending.delete(task));
   pending.add(task);
   return task;

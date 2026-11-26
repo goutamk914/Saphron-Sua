@@ -6,7 +6,8 @@ import { LIMITS, assertId, requireText, optionalText, parseLimit, parseBefore, p
 import { schoolForRequest, effectiveForRequest } from '../../services/orgContext.js';
 import { emitToUsers } from '../../realtime/bus.js';
 import { shapeConversation, shapeMessage, PARTICIPANT_FIELDS } from '../../services/messaging/shape.js';
-import { findConversation, loadMemberConversation, assertCanDirectMessage, POLICY_USER_FIELDS, isParticipant } from '../../services/messaging/access.js';
+import { findConversation, loadMemberConversation, assertCanDirectMessage, POLICY_USER_FIELDS, isParticipant, policyContextFor } from '../../services/messaging/access.js';
+import { recordAudit, AUDIT_ACTIONS } from '../../services/audit/index.js';
 import { sendMessage } from '../../services/messaging/send.js';
 import { markConversationRead } from '../../services/messaging/read.js';
 import { fetchHistory } from '../../services/messaging/history.js';
@@ -16,6 +17,23 @@ const LIST_MAX = 200;
 const DEFAULT_TYPES = ['dm', 'group', 'broadcast'];
 const ALLOWED_TYPES = ['dm', 'group', 'broadcast', 'channel'];
 const STAFF = ['teacher', 'admin'];
+const ACCESS_REASON_MIN = 10;
+const ACCESS_REASON_MAX = 200;
+
+/** Break-glass reason for an admin opening a conversation they are not in (?reason= or X-Access-Reason). */
+function accessReason(req) {
+  const raw = req.query.reason ?? req.get('x-access-reason');
+  if (typeof raw !== 'string' || raw.trim().length < ACCESS_REASON_MIN) {
+    throw httpError(400, `Opening a conversation you are not part of needs a reason (at least ${ACCESS_REASON_MIN} characters).`, { reasonRequired: true });
+  }
+  return raw.trim().slice(0, ACCESS_REASON_MAX);
+}
+
+async function auditAdminRead(req, convo) {
+  const reason = accessReason(req);
+  const studentIds = (convo.participants || []).filter((p) => p.role === 'student').map((p) => p._id);
+  await recordAudit(req, { action: AUDIT_ACTIONS.ADMIN_CONVERSATION_READ, targetType: 'Conversation', targetId: convo._id, studentIds, reason });
+}
 
 function parseTypes(raw) {
   if (!raw) return DEFAULT_TYPES;
@@ -49,6 +67,7 @@ export const getConversation = asyncHandler(async (req, res) => {
   if (convo.type === 'channel') throw httpError(400, 'Use /api/channels/:id/posts for channels.');
   const member = isParticipant(convo, me._id);
   if (!member && me.role !== 'admin') throw httpError(403, 'You are not part of this conversation.');
+  if (!member) await auditAdminRead(req, convo);
   const page = await fetchHistory(convo._id, { before: parseBefore(req.query.before), limit: parseLimit(req.query.limit), viewer: me });
   if (member) await markConversationRead(me, convo, (await effectiveForRequest(req)).values);
   res.json({ conversation: shapeConversation({ ...convo, unread: {} }, me._id), ...page });
@@ -69,7 +88,7 @@ export const startConversation = asyncHandler(async (req, res) => {
   const recipient = await User.findById(recipientId).select(POLICY_USER_FIELDS).lean();
   if (!recipient) throw httpError(404, 'Recipient not found.');
   const school = await schoolForRequest(req);
-  assertCanDirectMessage(me, recipient, school);
+  assertCanDirectMessage(me, recipient, school, await policyContextFor(me, school));
   const { convo, created } = await findOrCreateDm(me, recipient, school);
   const populated = await findConversation(convo._id);
   if (created) emitToUsers([recipient._id], 'conversation:new', { conversation: shapeConversation(populated, recipient._id) });
@@ -85,7 +104,7 @@ async function assertMayPost(me, convo, school) {
   const other = convo.participants.find((p) => String(p._id) !== String(me._id));
   if (!other) return;
   const recipient = await User.findById(other._id).select(POLICY_USER_FIELDS).lean();
-  if (recipient) assertCanDirectMessage(me, recipient, school);
+  if (recipient) assertCanDirectMessage(me, recipient, school, await policyContextFor(me, school));
 }
 
 // POST /api/messages/conversations/:id/messages { body, clientId? }

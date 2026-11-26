@@ -8,7 +8,7 @@ const rsvpSchema = new Schema(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: RSVP_STATUSES, required: true },
-    guests: { type: Number, default: 0, min: 0 },
+    guests: { type: Number, default: 0, min: 0, max: 20 },
     respondedAt: { type: Date, default: Date.now },
   },
   { _id: false }
@@ -16,9 +16,9 @@ const rsvpSchema = new Schema(
 
 const eventSchema = new Schema(
   {
-    title: { type: String, required: true, trim: true },
-    description: { type: String, default: '' },
-    location: { type: String, default: '' },
+    title: { type: String, required: true, trim: true, maxlength: 200 },
+    description: { type: String, default: '', maxlength: 2000 },
+    location: { type: String, default: '', maxlength: 200 },
     category: { type: String, enum: ['pta', 'field_trip', 'classroom', 'school_wide', 'holiday', 'other'], default: 'other', index: true },
 
     startsAt: { type: Date, required: true, index: true },

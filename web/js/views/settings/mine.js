@@ -1,7 +1,8 @@
 // "My settings": every role. Renders the /api/settings schema with Google-Admin style locks.
-import { el, icon, spinner, toast, errorBox } from '../../ui.js';
+import { el, spinner, toast, errorBox } from '../../ui.js';
 import { loadSettings, patchSettings } from '../../settingsStore.js';
 import { enableDesktopNotifications, pushSupported } from '../../push.js';
+import { dangerZoneCard } from './account.js';
 import { controlFor, lockBadge, groupSchema, FALLBACK_SCHEMA, preserveFocus } from './controls.js';
 
 const GROUP_HINTS = {
@@ -29,7 +30,7 @@ function desktopCard() {
     denied: 'Notifications are blocked. Allow them in your browser’s site settings.',
     unsupported: 'This browser does not support desktop notifications.',
   }[permission] || 'Get a notification on your computer even when this tab is in the background.';
-  const btn = el('button', { class: 'btn btn--primary', disabled: permission === 'unsupported' }, [el('span', { 'aria-hidden': 'true', html: icon('bell', 15) }), 'Enable desktop notifications']);
+  const btn = el('button', { class: 'btn btn--primary', disabled: permission === 'unsupported' }, [el('span', { 'aria-hidden': 'true', icon: ['bell', 15] }), 'Enable desktop notifications']);
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     const res = await enableDesktopNotifications();
@@ -57,6 +58,7 @@ export function mySettings(panel) {
         GROUP_HINTS[group] ? el('p', { class: 'helper', text: GROUP_HINTS[group] }) : null,
         ...defs.map((d) => settingRow(d, st, onChange)),
       ])),
+      dangerZoneCard(),
     ]));
   }
   loadSettings().then((s) => {

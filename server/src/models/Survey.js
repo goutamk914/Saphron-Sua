@@ -47,8 +47,11 @@ const surveySchema = new Schema(
     opensAt: { type: Date, default: Date.now },
     closesAt: { type: Date },
     status: { type: String, enum: ['draft', 'open', 'closed'], default: 'draft', index: true },
+    // Set the first time the survey opens; re-opening never notifies the audience again.
+    notifiedAt: { type: Date },
 
     questions: { type: [questionSchema], default: [] },
+    // Legacy embedded responses (read-only now; new responses go to SurveyResponse).
     responses: { type: [responseSchema], default: [] },
   },
   { timestamps: true }

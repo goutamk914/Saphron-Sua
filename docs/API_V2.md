@@ -154,5 +154,40 @@ Native: Android uses `io.socket:socket.io-client`; iOS uses Socket.IO-Client-Swi
 - **Safety notifications** are always recorded, and always emailed when severity is above `low`, whatever the recipient's settings. `notifications.safety` and quiet hours only control banner, sound and push. Alerts store the excerpt and context encrypted (`FIELD_ENCRYPTION_KEY`).
 - **Onboarding/import errors:** `{ row, section: "people"|"classrooms", message }`, with 1-based `row`. A classroom-level problem has `row: null`. Duplicate emails, or duplicate classroom names, in one import are rejected per row. A `guardianEmails` address with no account gets a parent account, named after the email's local part. A classroom named only on people rows uses the teacher row that names it, or `teacherEmail` from `classrooms`. A classroom with no teacher is an error. `POST/PATCH /api/admin/classrooms` also return `threads` (the number of teacher threads created).
 - **Realtime extras:** `settings:updated {}` is sent when a parent changes a child's controls or an admin changes policies. Clients should re-fetch `/api/settings`. Socket connections are refused while the database is reconnecting.
-- **Health:** `GET /api/health` → `{ ok: true, db: "connected"|"connecting"|"disconnected", time }`. While the DB is not connected, every other `/api/*` route returns `503` with `Retry-After: 5`. The server listens immediately and retries MongoDB with exponential backoff (1s→30s cap).
+- **Health:** `GET /api/health` → `200 { ok: true, db: "connected" }`; during the first 60 s after boot a missing DB still answers `200 { ok: true, db: "connecting" }`; afterwards `503 { ok: false, db: "disconnected" }` (Render stops routing to the instance). While the DB is not connected, every other `/api/*` route returns `503` with `Retry-After: 5`. The server listens immediately and retries MongoDB with exponential backoff (1s→30s cap).
 - **`GET /api/auth/org`** now also returns `type` and `onboardingComplete`.
+
+## 10. Security additions (2026-11)
+
+New endpoints:
+| Method | Path | Who | Body / query | Returns |
+|---|---|---|---|---|
+| POST | `/api/auth/me/deletion-request` | any signed-in user, **including pending** accounts | `{ reason? }` (≤500) | `202 { ok: true }` (idempotent) |
+| GET | `/api/admin/deletion-requests` | admin | `?status=pending|approved|denied&limit=` | `{ requests: [{ _id, user: { displayName, email, role }, reason, status, createdAt, decidedBy?, decidedAt? }] }` |
+| POST | `/api/admin/deletion-requests/:id` | admin | `{ action: "approve"|"deny" }` | `{ ok, status }` - approve anonymizes the account (name "Deleted user", email `deleted+<id>@invalid`, photo/sign-in/push/family links removed, deactivated, Firebase user deleted); sent messages are kept |
+| GET | `/api/admin/audit` | admin | `?targetId=&actor=&before=ISO&limit=` (≤100) | `{ entries: [{ at, actor: { displayName, role }, role, action, targetType, targetId, studentIds, ipHash, requestId, reason, meta }], hasMore, nextBefore }` |
+| DELETE | `/api/admin/users/:id/guardians/:parentId` | admin | `{ reason }` (or `?reason=`) | `{ user }` - unlinks both sides, removes the parent from that child's groups/DM |
+| DELETE | `/api/documents/:id` | uploader or admin | - | `{ ok }` (stored file deleted too) |
+| POST | `/api/csp-report` | browsers | CSP report JSON (≤8 KB) | `204` |
+
+Changed behaviour clients must handle:
+- **Reasons required:** `POST /api/admin/users/:id/guardians` needs `{ guardianIds, reason }`; `PATCH /api/admin/users/:id` and `POST /api/admin/users` need `reason` when they change `children`/`guardians` or grant `role: "admin"` (else `400`). Removing the last active admin, or your own admin access, returns `409`.
+- **Admin reading a conversation they are not in:** `GET /api/messages/conversations/:id?reason=<≥10 chars>` or header `X-Access-Reason`; without it `400 { error, reasonRequired: true }`. Each read is audit-logged.
+- **Guardian links must agree on both sides** (`parent.children` and `student.guardians`). A new guardian of a child who already has one gets `403 { error, holdUntil }` from `/api/family/children/:childId/*` for 24 h (`GUARDIAN_LINK_HOLD_HOURS`); `GET /api/family/children` shows `pendingUntil` for such a child.
+- **Teacher → student DMs** are limited to the teacher's own classrooms unless the school sets `staffStudentScope: "school"` (`POST /api/admin/school`). A child whose parent turned `messages` off cannot be messaged (`403`) and receives no `message:new` socket events.
+- **Students searching recipients** must type at least 2 characters (`q=a` → `400`); an empty `q` still lists contacts.
+- **Channels** that students read: only admins may set `postingPolicy: "everyone"` or non-staff `managerIds`; students/parents can post there only when listed as managers.
+- **Documents:** upload allowlist pdf, png, jpg/jpeg, webp, gif, docx, xlsx, pptx, txt, csv; content must match the extension; max 10 MB (`413`); stored in GridFS. `classroom` must be one of the uploader's classrooms. List/download are classroom-scoped. Downloads are `Content-Disposition: attachment`. List items no longer include `storageKey`, and only the uploader/admin gets `acknowledgements` (without `ipHash`); others get `acknowledgedByMe` + `acknowledgementCount`. `POST /:id/acknowledge` is parent-only and requires `onBehalfOf` = own child.
+- **Events:** list/RSVP respect `audienceRoles` and classroom; `rsvps` only for the creator/admin (others: `myRsvp`, `rsvpCounts`); `guests` 0-20; fields bounded (title 200, description 2000, location 200).
+- **Surveys:** drafts and other roles' surveys are `404`; one response per person (also anonymous; `409` on repeat); answers validated against the questions (`yes_no` accepts Yes/No); `anonymous`/`questions` frozen after the first response (`409`); responses are stored outside the survey document.
+- **Rewards:** teachers grant/list only their own students; lists paged (`limit`, `before`, `hasMore`); `totalPoints` covers all scoped rewards.
+- **Paging:** tickets, documents, rewards, surveys and audit accept `limit` (≤100) and `before`, and return `hasMore`; events accept `limit` (default 100, max 200). Ticket lists omit `history` (use `GET /api/tickets/:id`).
+- **Push:** subscription endpoints must be https on `fcm.googleapis.com`, `push.services.mozilla.com`, `notify.windows.com`, `push.apple.com` or `web.push.apple.com` (or a subdomain); at most 5 per user.
+- **photoURL:** only `https://lh3.googleusercontent.com/...` and `https://graph.microsoft.com/...` are accepted; anything else is `400` on write and returned as `""` on read.
+- **Safety notifications** (stored, socket `notification:new`, push) are generic: title `Safety alert (<severity>)`, body `Open Saphron Sua to review.` Alerts about an adult's message carry `subjectAdult` and are never shown to that adult.
+- **Student defaults:** `delivery.preview` defaults to `false` for students.
+- **Headers:** every `/api` response has `Cache-Control: no-store`, `Pragma: no-cache`, no ETag and an `X-Request-Id`. CORS never allows credentials (auth is a bearer header).
+- **Rate limits** (429 `{ error }`): 600/min per IP on `/api`, 300/min per user, 30 failed `/api/auth/*` calls/min per IP, 30/min sensitive admin writes and deletion requests, 30 messages/min and 500/day per user, 20 new conversations/hour, 30 recipient searches/min, 20 uploads/hour, 10 imports/hour, 10 push subscriptions/day; 30 Socket.IO handshakes/min per IP.
+- **`GET /api/auth/config`** → `{ demoMode: false }`, or in demo mode `{ demoMode: true, demoAccounts: [email] }`.
+- **Bootstrap:** on an empty database only `BOOTSTRAP_ADMIN_EMAILS` may become the first admin; others get `403 { error: "This organization hasn't been set up yet." }`.
+- **Roster import / onboarding:** rows with `role: "admin"` are row errors unless the body has `allowAdmins: true`; a second concurrent import gets `409`.

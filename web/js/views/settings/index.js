@@ -1,5 +1,5 @@
 // Settings page: My settings for everyone; Organization and Policies tabs for admins.
-import { el, icon, spinner, toast, errorBox, pageHead, tabs } from '../../ui.js';
+import { el, spinner, toast, errorBox, pageHead, tabs } from '../../ui.js';
 import { api } from '../../api.js';
 import { mySettings } from './mine.js';
 import { policiesPanel } from './policies.js';
@@ -24,8 +24,8 @@ function organizationPanel(panel) {
         el('h3', { text: 'Setup' }),
         el('p', { class: 'helper', text: 'Re-run the setup wizard to add classrooms, import a roster or create channels.' }),
         el('div', { class: 'row-actions row-actions--start' }, [
-          el('a', { href: '#/setup', class: 'btn btn--ghost' }, [el('span', { 'aria-hidden': 'true', html: icon('building', 15) }), 'Open setup wizard']),
-          el('a', { href: '#/users', class: 'btn btn--ghost' }, [el('span', { 'aria-hidden': 'true', html: icon('users', 15) }), 'Manage people']),
+          el('a', { href: '#/setup', class: 'btn btn--ghost' }, [el('span', { 'aria-hidden': 'true', icon: ['building', 15] }), 'Open setup wizard']),
+          el('a', { href: '#/users', class: 'btn btn--ghost' }, [el('span', { 'aria-hidden': 'true', icon: ['users', 15] }), 'Manage people']),
         ]),
       ]),
     ]));

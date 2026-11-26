@@ -13,9 +13,11 @@ export async function studentIdsForTeacher(teacher) {
 
 /** Mongo filter restricting SafetyAlerts to what a teacher/admin may see. */
 export async function alertScopeFilter(user) {
+  // An adult never sees an alert raised about their own messages to a student.
+  const notAboutMe = { subjectAdult: { $ne: user._id } };
   if (user.role === 'admin') {
-    return user.school ? { $or: [{ school: user.school }, { school: null }] } : {};
+    return user.school ? { $and: [{ $or: [{ school: user.school }, { school: null }] }, notAboutMe] } : notAboutMe;
   }
-  if (user.role === 'teacher') return { student: { $in: await studentIdsForTeacher(user) } };
+  if (user.role === 'teacher') return { $and: [{ student: { $in: await studentIdsForTeacher(user) } }, notAboutMe] };
   return { _id: null }; // nobody else sees alerts
 }

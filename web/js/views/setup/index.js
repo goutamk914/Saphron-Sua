@@ -1,5 +1,5 @@
 // Setup wizard (admins): Organization → Policies → Classrooms → People → Channels → Review.
-import { el, icon, spinner, errorBox, toast } from '../../ui.js';
+import { el, spinner, errorBox, toast } from '../../ui.js';
 import { api } from '../../api.js';
 import { navigate } from '../../router.js';
 import { markSetupComplete } from '../../session.js';
@@ -34,7 +34,7 @@ function reviewLines(state) {
 
 function reviewStep(state, finish) {
   const out = el('div', { 'aria-live': 'polite' });
-  const createBtn = el('button', { class: 'btn btn--primary' }, [el('span', { 'aria-hidden': 'true', html: icon('check', 16) }), 'Create everything']);
+  const createBtn = el('button', { class: 'btn btn--primary' }, [el('span', { 'aria-hidden': 'true', icon: ['check', 16] }), 'Create everything']);
   createBtn.addEventListener('click', async () => {
     createBtn.disabled = true;
     out.replaceChildren(spinner('Setting up your organization'));
@@ -44,7 +44,7 @@ function reviewStep(state, finish) {
       out.replaceChildren(
         el('h3', { text: 'All set!' }),
         importResult(res),
-        el('button', { class: 'btn btn--primary', onclick: finish }, [el('span', { 'aria-hidden': 'true', html: icon('next', 16) }), 'Go to Saphron Sua']),
+        el('button', { class: 'btn btn--primary', onclick: finish }, [el('span', { 'aria-hidden': 'true', icon: ['next', 16] }), 'Go to Saphron Sua']),
       );
     } catch (e) {
       out.replaceChildren(errorBox(e.message));
@@ -61,7 +61,7 @@ function reviewStep(state, finish) {
 function progressRail(index, goTo) {
   return el('ol', { class: 'wizard__rail glass', 'aria-label': 'Setup progress' }, STEPS.map(([, label], i) => el('li', { class: 'wizard__step' + (i === index ? ' is-current' : '') + (i < index ? ' is-done' : '') }, [
     el('button', { type: 'button', disabled: i > index, 'aria-current': i === index ? 'step' : null, onclick: () => goTo(i) }, [
-      el('span', { class: 'wizard__dot', 'aria-hidden': 'true', html: i < index ? icon('check', 12) : '' }, i < index ? [] : String(i + 1)),
+      el('span', { class: 'wizard__dot', 'aria-hidden': 'true', icon: i < index ? ['check', 12] : null }, i < index ? [] : String(i + 1)),
       el('span', { class: 'wizard__label', text: label }),
     ]),
   ])));
@@ -78,8 +78,8 @@ export default function setupView() {
   function render() {
     const key = STEPS[index][0];
     step = { org: orgStep, policies: policiesStep, classrooms: classroomsStep, people: peopleStep, channels: channelsStep }[key]?.(state, update) || reviewStep(state, finish);
-    const back = el('button', { class: 'btn btn--ghost', disabled: index === 0, onclick: () => goTo(index - 1) }, [el('span', { 'aria-hidden': 'true', html: icon('back', 15) }), 'Back']);
-    const next = key === 'review' ? null : el('button', { class: 'btn btn--primary', onclick: () => goTo(index + 1) }, ['Continue', el('span', { 'aria-hidden': 'true', html: icon('next', 15) })]);
+    const back = el('button', { class: 'btn btn--ghost', disabled: index === 0, onclick: () => goTo(index - 1) }, [el('span', { 'aria-hidden': 'true', icon: ['back', 15] }), 'Back']);
+    const next = key === 'review' ? null : el('button', { class: 'btn btn--primary', onclick: () => goTo(index + 1) }, ['Continue', el('span', { 'aria-hidden': 'true', icon: ['next', 15] })]);
     root.replaceChildren(
       el('div', { class: 'wizard__head' }, [
         el('div', {}, [el('span', { class: 'eyebrow', text: 'Set up Saphron Sua' }), el('h1', { class: 'display', text: STEPS[index][1] })]),

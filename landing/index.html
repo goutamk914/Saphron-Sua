@@ -9,17 +9,7 @@
 <meta property="og:description" content="Real-time messaging, broadcast channels and parent supervision for K-12 Title I communities, with an automatic safety engine watching over every student message.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fffdf8">
-<script>
-  /* Set the theme before CSS paints so there is no light/dark flash. */
-  (function () {
-    var theme = null;
-    try { theme = localStorage.getItem('sua_theme'); } catch (e) { theme = null; }
-    if (theme !== 'dark' && theme !== 'light') {
-      theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    document.documentElement.setAttribute('data-theme', theme);
-  })();
-</script>
+<script src="js/theme-boot.js"></script>
 <link rel="icon" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -205,7 +195,7 @@
     <nav class="footer__links" aria-label="Footer">
       <a href="#features">Features</a><a href="#roles">Who it's for</a><a href="#safety">Safety</a><a href="#how">How it works</a>
       <a class="js-signin" href="#">Sign in</a>
-      <a href="https://www.saphron.org" target="_blank" rel="noopener">saphron.org</a>
+      <a href="https://www.saphron.org" target="_blank" rel="noopener noreferrer">saphron.org</a>
     </nav>
   </div>
 </footer>

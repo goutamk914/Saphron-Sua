@@ -66,13 +66,14 @@ describe('posting policies', () => {
     assert.equal(asStudent.canPost, false);
   });
 
-  test('everyone policy lets the whole audience post; outsiders cannot read', async () => {
-    const created = await app.as(T1).post('/channels', {
+  test('everyone policy (admin-created, staff audience) lets staff post; students only read; outsiders cannot read', async () => {
+    const created = await app.as(ADMIN).post('/channels', {
       name: 'Room 1 chat', kind: 'class', postingPolicy: 'everyone', audience: { roles: ['student', 'teacher'], classrooms: [rooms['Room 1']] },
     });
     assert.equal(created.status, 201);
     const id = created.body.channel._id;
-    assert.equal((await app.as(S1).post(`/channels/${id}/posts`, { body: 'hello class' })).status, 201);
+    assert.equal((await app.as(T1).post(`/channels/${id}/posts`, { body: 'hello class' })).status, 201);
+    assert.equal((await app.as(S1).post(`/channels/${id}/posts`, { body: 'hello class' })).status, 403, 'students never post to other families via "everyone"');
     assert.equal((await app.as(S3).get(`/channels/${id}/posts`)).status, 403);
     assert.equal((await app.as(P1).get(`/channels/${id}/posts`)).status, 403, 'parents not in roles');
   });

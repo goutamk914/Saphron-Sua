@@ -1,9 +1,10 @@
-import { el, icon } from '../ui.js';
-import { LOGOS } from './providerLogos.js';
+import { el, setIcon } from '../ui.js';
+import { providerLogo } from './providerLogos.js';
 import {
   loginWithProvider, loginWithEmail, signUpWithEmail, firebaseConfigured, getState,
-  recheckVerification, resendVerification, refresh, logout,
+  recheckVerification, resendVerification, refresh, loginDemo,
 } from '../auth.js';
+import { signOutEverywhere } from '../signout.js';
 import { toggleTheme, currentTheme } from '../theme.js';
 
 const BIG = [['google', 'Continue with Google'], ['microsoft', 'Continue with Microsoft']];
@@ -30,7 +31,7 @@ function verifyPanel(message, run) {
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
       smallBtn("I've verified my email", 'btn--primary', () => run(recheckVerification)),
       smallBtn('Resend verification email', 'btn--ghost', () => run(resendVerification)),
-      smallBtn('Sign out', 'btn--ghost', () => run(logout)),
+      smallBtn('Sign out', 'btn--ghost', () => run(signOutEverywhere)),
     ]),
   ]);
 }
@@ -48,9 +49,21 @@ function pendingCard(pending) {
     el('p', { class: 'helper', style: 'margin:8px 0 18px', text: `Thanks for signing up${pending.email ? ' as ' + pending.email : ''}. Your school administrator needs to approve your account before you can use Saphron Sua.` }),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
       smallBtn('Check again', 'btn--primary', check),
-      smallBtn('Sign out', 'btn--ghost', () => run(logout)),
+      smallBtn('Sign out', 'btn--ghost', () => run(signOutEverywhere)),
     ]),
     status,
+  ]);
+}
+
+/** Shown only when the server reports demoMode (GET /api/auth/config); never in production. */
+function demoPanel(run) {
+  const email = el('input', { class: 'input', type: 'email', placeholder: 'admin@school.org', autocomplete: 'off', 'aria-label': 'Demo account email' });
+  const go = () => run(async () => loginDemo(email.value));
+  email.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return el('div', { class: 'demo-signin', role: 'note' }, [
+    el('b', { text: 'Demo mode' }),
+    el('p', { class: 'helper', text: 'This server accepts demo sign-in: enter any account email, no password.' }),
+    el('div', { class: 'inline-form' }, [email, smallBtn('Demo sign-in', 'btn--ghost', go)]),
   ]);
 }
 
@@ -70,7 +83,7 @@ export default function loginView() {
     ]),
     el('div', { class: 'hero-body' }, [
       el('div', { class: 'hero-eyebrow', text: 'Saphron Initiative' }),
-      el('h1', { class: 'hero-word', html: 'Saphron <span class="g">Sua</span>' }),
+      el('h1', { class: 'hero-word' }, ['Saphron ', el('span', { class: 'g', text: 'Sua' })]),
       el('div', { class: 'hero-rule' }),
       el('p', { class: 'hero-tag', text: 'The school’s messages, tickets, events, documents and feedback — gathered into one calm place for families, teachers and admins.' }),
     ]),
@@ -79,7 +92,7 @@ export default function loginView() {
 
   // Provider buttons: Google + Microsoft.
   const providers = el('div', {}, BIG.map(([key, label]) =>
-    el('button', { class: 'provider-big', disabled: !firebaseConfigured, onclick: () => run(() => loginWithProvider(key)), html: LOGOS[key] + `<span>${label}</span>` })));
+    el('button', { class: 'provider-big', disabled: !firebaseConfigured, onclick: () => run(() => loginWithProvider(key)), }, [providerLogo(key), el('span', { text: label })])));
 
   // Always-visible email + password form.
   let mode = 'signin';
@@ -110,6 +123,7 @@ export default function loginView() {
     providers,
     el('div', { class: 'or', text: 'or' }),
     emailForm,
+    st.demoMode ? demoPanel(run) : null,
     !firebaseConfigured ? el('p', { class: 'helper', style: 'margin-top:12px', text: 'Sign-in is not configured yet.' }) : null,
     st.notice ? el('p', { class: 'helper', role: 'status', style: 'margin-top:12px', text: st.notice }) : null,
     errBox,
@@ -119,11 +133,11 @@ export default function loginView() {
 
 /** Page chrome around a card: back link, theme toggle, and the optional hero. */
 function loginShell(card, hero = null) {
-  const themeBtn = el('button', { class: 'iconbtn', style: 'position:absolute;top:16px;right:16px;z-index:5', html: icon(currentTheme() === 'dark' ? 'sun' : 'moon'),
-    onclick: (e) => { const t = toggleTheme(); e.currentTarget.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); } });
+  const themeBtn = el('button', { class: 'iconbtn', style: 'position:absolute;top:16px;right:16px;z-index:5', icon: currentTheme() === 'dark' ? 'sun' : 'moon',
+    onclick: (e) => { const t = toggleTheme(); setIcon(e.currentTarget, t === 'dark' ? 'sun' : 'moon'); } });
 
   // Back to the public landing site (served at "/"; absolute path ignores the /app base).
-  const backLink = el('a', { href: '/', class: 'login__back', title: 'Back to home', html: icon('back', 15) + '<span>Home</span>' });
+  const backLink = el('a', { href: '/', class: 'login__back', title: 'Back to home', icon: ['back', 15] }, el('span', { text: 'Home' }));
 
   return el('div', { class: 'login', style: 'position:relative' }, [backLink, themeBtn, el('div', { class: 'login__panel' }, card), hero]);
 }

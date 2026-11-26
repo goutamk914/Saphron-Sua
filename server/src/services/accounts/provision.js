@@ -23,17 +23,41 @@ function baseFields({ uid, email, name, picture, demo }, schoolId) {
   };
 }
 
-/** True when a sign-in with no account could create one (first user, or self-signup on). */
-export async function canProvision() {
-  return env.allowSelfSignup || (await User.estimatedDocumentCount()) === 0;
+/** Only BOOTSTRAP_ADMIN_EMAILS may claim an empty database (pure; exported for tests). */
+export const mayBootstrap = (identity, allowlist = env.bootstrapAdminEmails) => Boolean(identity?.email)
+  && allowlist.includes(String(identity.email).toLowerCase());
+
+let warnedNoBootstrapList = false;
+function warnEmptyDatabase(identity) {
+  if (env.bootstrapAdminEmails.length) {
+    console.warn(identity
+      ? '[auth] empty database: a sign-in not on BOOTSTRAP_ADMIN_EMAILS was refused.'
+      : '[auth] empty database: waiting for an allow-listed BOOTSTRAP_ADMIN_EMAILS sign-in to set up the organization.');
+    return;
+  }
+  if (warnedNoBootstrapList && identity) return;
+  warnedNoBootstrapList = true;
+  console.error('[auth] FATAL: the users collection is EMPTY and BOOTSTRAP_ADMIN_EMAILS is unset. Nobody can set up this '
+    + 'organization. Set BOOTSTRAP_ADMIN_EMAILS=<owner email> in the environment and redeploy.');
+}
+
+/** True when a sign-in with no account could create one (allow-listed first user, or self-signup on). */
+export async function canProvision(identity) {
+  if (env.allowSelfSignup) return true;
+  return (await User.estimatedDocumentCount()) === 0 && mayBootstrap(identity);
 }
 
 /**
- * Atomically create the owner admin on an empty database. Returns null when another
- * sign-in won the race (the unique `bootstrapOwner` index rejects the second insert).
+ * Atomically create the owner admin on an empty database, but only for an allow-listed
+ * email. Returns null when not allowed or another sign-in won the race (the unique
+ * `bootstrapOwner` index rejects the second insert).
  */
 async function createBootstrapAdmin(identity, schoolId) {
   if ((await User.estimatedDocumentCount()) > 0) return null;
+  if (!mayBootstrap(identity)) {
+    warnEmptyDatabase(identity);
+    return null;
+  }
   try {
     return await User.create({ ...baseFields(identity, schoolId), role: 'admin', bootstrapOwner: true });
   } catch (err) {
@@ -73,6 +97,7 @@ export async function provisionUser(identity) {
   if (admin) return admin;
   const raced = await findRacedAccount(identity);
   if (raced || !env.allowSelfSignup) return raced;
+  if ((await User.estimatedDocumentCount()) === 0) return null; // never self-signup into an unclaimed org
   try {
     return await createPendingSignup(identity, org?._id);
   } catch (err) {
@@ -88,4 +113,13 @@ export async function provisionUser(identity) {
 async function findRacedAccount(identity) {
   const user = await User.findOne({ email: identity.email });
   return user && isSameIdentity(user, identity) ? user : null;
+}
+
+/** After the DB connects: shout if the org is unclaimed and nobody is allowed to claim it. Never throws. */
+export async function checkBootstrapReadiness() {
+  try {
+    if ((await User.estimatedDocumentCount()) === 0) warnEmptyDatabase(null);
+  } catch (err) {
+    console.warn('[auth] bootstrap readiness check skipped:', err.name);
+  }
 }

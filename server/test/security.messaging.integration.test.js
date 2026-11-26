@@ -89,7 +89,9 @@ describe('M-4: no plaintext copies of message text', () => {
     assert.ok(alert.categories.every((c) => c.matches === undefined));
     const note = await app.models.Notification.findOne({ type: 'safety', refId: alert._id }).lean();
     assert.ok(!note.body.includes('stupid'));
-    assert.match(note.body, /^Safety alert: /);
+    assert.match(note.title, /^Safety alert \((low|medium|high|critical)\)$/);
+    assert.equal(note.body, 'Open Saphron Sua to review.');
+    assert.ok(!note.title.includes('Ava'), 'no student name in stored/pushed notifications');
     const detail = await app.as(ADMIN).get(`/safety/alerts/${alert._id}`);
     assert.ok(detail.body.alert.categories.some((c) => Array.isArray(c.matches) && c.matches.length > 0));
   });

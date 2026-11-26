@@ -17,7 +17,7 @@ document.querySelectorAll('.js-signin').forEach((a) => { a.href = APP_URL; });
 
 /* ------------------------------------------------------------
    Theme: OS preference by default, toggle saves an explicit choice.
-   The inline <head> script already set data-theme before paint.
+   js/theme-boot.js (blocking, in <head>) already set data-theme before paint.
    ------------------------------------------------------------ */
 function readStoredTheme() {
   try {

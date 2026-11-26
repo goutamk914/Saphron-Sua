@@ -17,7 +17,26 @@ export function cleanDisplayName(v) {
   return name;
 }
 
-/** An https URL of at most 500 characters, or '' to clear the photo. */
+// Avatars are fetched by every viewer's device, so only identity-provider photo hosts
+// are allowed (no tracking pixels / IP harvesting via attacker-controlled URLs).
+export const PHOTO_HOSTS = Object.freeze(['lh3.googleusercontent.com', 'graph.microsoft.com']);
+
+/** The URL when it is an https URL on an allowed photo host, else '' (used on read and write). */
+export function safePhotoURL(v) {
+  if (typeof v !== 'string' || !v || v.length > PROFILE_LIMITS.PHOTO_URL_MAX) return '';
+  try {
+    const u = new URL(v.trim());
+    const ok = u.protocol === 'https:' && !u.username && !u.password && !u.port && PHOTO_HOSTS.includes(u.hostname.toLowerCase());
+    return ok ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Strip a disallowed photoURL from a lean user-like object (returns a new object). */
+export const withSafePhoto = (u) => (u && typeof u === 'object' && 'photoURL' in u ? { ...u, photoURL: safePhotoURL(u.photoURL) } : u);
+
+/** An https URL on an allowed photo host (at most 500 characters), or '' to clear the photo. */
 export function cleanPhotoURL(v) {
   if (typeof v !== 'string') throw httpError(400, 'photoURL must be a string.');
   const url = v.trim();
@@ -30,5 +49,7 @@ export function cleanPhotoURL(v) {
     throw httpError(400, 'photoURL must be a valid https URL.');
   }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw httpError(400, 'photoURL must be a valid https URL.');
-  return url;
+  const safe = safePhotoURL(url);
+  if (!safe) throw httpError(400, `photoURL must be hosted on ${PHOTO_HOSTS.join(' or ')}.`);
+  return safe;
 }

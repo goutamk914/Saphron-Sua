@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 
 Object.assign(process.env, {
+  SAPHRON_SKIP_DOTENV: '1',
   NODE_ENV: 'test',
   MONGODB_URI: 'mongodb://127.0.0.1:1/never-used-in-tests',
   DEMO_MODE: 'true',
@@ -21,5 +22,19 @@ Object.assign(process.env, {
   FIREBASE_PROJECT_ID: '',
   FIREBASE_CLIENT_EMAIL: '',
   FIREBASE_PRIVATE_KEY: '',
+  FIREBASE_SA_PATH: '/nonexistent/firebase-sa.json',
   FIELD_ENCRYPTION_KEY: crypto.randomBytes(32).toString('hex'),
+  FIELD_ENCRYPTION_KEYS: '',
+  AUDIT_SALT: crypto.randomBytes(16).toString('hex'),
+  IP_HASH_PEPPER: '',
+  TRUST_PROXY: '1',
+  FIREBASE_AUTH_DOMAIN: 'saphron-sua.firebaseapp.com',
+  BOOTSTRAP_ADMIN_EMAILS: 'admin@test.org,first@test.org,second@test.org,third@test.org,owner@test.org',
+  BOOTSTRAP_ADMIN_EMAIL: '',
+  STAFF_SSO_REQUIRED: 'false',
+  RESEND_API_KEY: '',
+  SAFETY_EMAIL_DETAIL: 'full',
+  GUARDIAN_LINK_HOLD_HOURS: '24',
+  RATE_LIMIT_MAX: '',
+  USER_RATE_LIMIT_MAX: '',
 });

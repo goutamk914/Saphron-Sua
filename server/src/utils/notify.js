@@ -8,6 +8,10 @@ import { emitToUsers, isOnline } from '../realtime/bus.js';
 import { sendPush } from './push.js';
 import { sendMail } from './mailer.js';
 import { runInBackground } from './background.js';
+import { mapLimit } from './concurrency.js';
+
+// Fan-out is bounded: a school-wide announcement must not fire thousands of DB/SMTP calls at once.
+export const NOTIFY_CONCURRENCY = 5;
 
 // notification type -> settings toggle suffix ("notifications.<x>") and gated feature.
 const TYPE_MAP = Object.freeze({
@@ -91,12 +95,12 @@ export async function notify(recipientId, { type, title, body = '', link = '', r
     fanOut(user, doc.toObject(), delivery, opts);
     return doc;
   } catch (err) {
-    console.warn('[notify] failed:', err.message);
+    console.warn('[notify] failed:', err.name);
     return null;
   }
 }
 
 export async function notifyMany(recipientIds, payload, opts = {}) {
   const ids = [...new Set((recipientIds || []).map(String))];
-  return Promise.all(ids.map((id) => notify(id, payload, opts)));
+  return mapLimit(ids, NOTIFY_CONCURRENCY, (id) => notify(id, payload, opts));
 }

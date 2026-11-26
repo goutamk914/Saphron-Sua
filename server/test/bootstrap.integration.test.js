@@ -30,3 +30,23 @@ test('L-8: the same person firing parallel first requests gets their admin accou
   assert.ok(results.every((r) => r.body.user.role === 'admin'));
   assert.equal(await app.models.User.countDocuments(), 1);
 });
+
+test('C-AU-1: on an empty database a sign-in NOT on BOOTSTRAP_ADMIN_EMAILS gets 403 and creates nothing', async () => {
+  // Arrange
+  await app.models.User.deleteMany({});
+  // Act
+  const res = await app.as('stranger@else.org').get('/auth/me');
+  // Assert
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error, "This organization hasn't been set up yet.");
+  assert.equal(await app.models.User.countDocuments(), 0);
+});
+
+test('C-AU-1: mayBootstrap matches the allowlist case-insensitively and nothing else', async () => {
+  // Arrange
+  const { mayBootstrap } = await import('../src/services/accounts/provision.js');
+  // Act / Assert
+  assert.equal(mayBootstrap({ email: 'Owner@Test.org' }, ['owner@test.org']), true);
+  assert.equal(mayBootstrap({ email: 'owner@test.org' }, []), false);
+  assert.equal(mayBootstrap({ email: '' }, ['owner@test.org']), false);
+});

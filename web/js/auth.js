@@ -7,11 +7,20 @@ import { CONFIG } from './config.js';
 import { on as onRealtime, connect as connectRealtime, disconnect as disconnectRealtime } from './realtime.js';
 
 const VERIFY_EMAIL_PREFIX = 'Please verify your email';
+const DEMO_KEY = 'sua_demo_email';
+
+const storage = {
+  get: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
+  remove: (k) => { try { window.localStorage.removeItem(k); } catch { /* storage unavailable */ } },
+};
 
 const state = {
   loading: true,
   fbUser: null,
-  demoEmail: localStorage.getItem('sua_demo_email') || null,
+  // Demo sign-in exists only while the server reports demoMode (GET /api/auth/config).
+  demoMode: false,
+  demoEmail: null,
   profile: null,
   error: null,
   // Signed in, but the school admin has not approved this self-signup yet.
@@ -27,7 +36,7 @@ export const getState = () => state;
 export const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 
 setTokenGetter(async () => {
-  if (state.demoEmail) return 'demo:' + state.demoEmail;
+  if (state.demoMode && state.demoEmail) return 'demo:' + state.demoEmail;
   if (state.fbUser) return state.fbUser.getIdToken();
   return null;
 });
@@ -51,7 +60,22 @@ async function loadProfile() {
   }
 }
 
-export function initAuth() {
+/** Server-side public config; demo mode is off unless the server says otherwise. */
+async function loadDemoMode() {
+  try {
+    const cfg = await api.get('/auth/config');
+    return cfg?.demoMode === true;
+  } catch (e) {
+    console.warn('[auth] public config unavailable:', e.message);
+    return false;
+  }
+}
+
+export async function initAuth() {
+  state.demoMode = await loadDemoMode();
+  const stored = state.demoMode ? storage.get(DEMO_KEY) : null;
+  state.demoEmail = stored || null;
+  if (!state.demoMode) storage.remove(DEMO_KEY);
   if (firebaseConfigured) {
     // Complete any redirect-based sign-in that bounced back to the app.
     getRedirectResult(auth).catch(() => {});
@@ -127,13 +151,18 @@ export async function resendVerification() {
   state.notice = `Verification email sent to ${auth.currentUser.email}.`;
   emit();
 }
+const DEMO_EMAIL_RX = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 export function loginDemo(email) {
-  localStorage.setItem('sua_demo_email', email);
-  state.demoEmail = email; state.loading = true; emit(); loadProfile();
+  if (!state.demoMode) throw new Error('Demo sign-in is not available on this server.');
+  const clean = String(email || '').trim().toLowerCase();
+  if (!DEMO_EMAIL_RX.test(clean)) throw new Error('Enter an email address.');
+  storage.set(DEMO_KEY, clean);
+  state.demoEmail = clean; state.loading = true; emit(); loadProfile();
 }
+/** Clears the auth state and signs out of Firebase. Use signOutEverywhere() (signout.js) from UI. */
 export async function logout() {
-  localStorage.removeItem('sua_demo_email');
-  state.demoEmail = null; state.profile = null; state.pending = null; state.needsVerification = false; state.notice = null;
+  storage.remove(DEMO_KEY);
+  state.demoEmail = null; state.profile = null; state.pending = null; state.needsVerification = false; state.notice = null; state.error = null;
   if (firebaseConfigured) { try { await signOut(auth); } catch (e) { void e; } }
   emit();
 }

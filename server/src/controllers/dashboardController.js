@@ -8,24 +8,42 @@ import Notification from '../models/Notification.js';
 import Reward from '../models/Reward.js';
 import Survey from '../models/Survey.js';
 import User from '../models/User.js';
+import { effectiveForRequest } from '../services/orgContext.js';
+import { eventVisibilityFilter } from './eventController.js';
+import { withSafePhoto } from '../utils/profile.js';
+
+const EVENT_FIELDS = 'title startsAt endsAt location category allDay classroom';
+const UPCOMING_MAX = 5;
+
+/** Sum of my unread counters across conversations, computed in the database. */
+async function unreadTotal(me) {
+  const key = `$unread.${String(me._id)}`;
+  const [row] = await Conversation.aggregate([
+    { $match: { participants: me._id } },
+    { $group: { _id: null, total: { $sum: { $ifNull: [key, 0] } } } },
+  ]);
+  return row?.total || 0;
+}
+
+async function upcomingEventsFor(me, disabled, now) {
+  if (disabled.includes('events')) return [];
+  const visible = await eventVisibilityFilter(me);
+  return Event.find({ $and: [visible, { startsAt: { $gte: now } }] }).select(EVENT_FIELDS).sort({ startsAt: 1 }).limit(UPCOMING_MAX).lean();
+}
 
 // GET /api/dashboard - role-tailored summary payload.
 export const getDashboard = asyncHandler(async (req, res) => {
   const me = req.user;
   const now = new Date();
 
-  // Shared: unread notifications + count, upcoming events, unread messages.
-  const [unreadNotifications, upcomingEvents, myConversations] = await Promise.all([
+  const { disabled } = await effectiveForRequest(req);
+  const rewardsOff = disabled.includes('rewards');
+  // Shared: unread notifications + count, upcoming events (same visibility as /api/events), unread messages.
+  const [unreadNotifications, upcomingEvents, unreadMessages] = await Promise.all([
     Notification.countDocuments({ recipient: me._id, read: false }),
-    Event.find({ startsAt: { $gte: now } }).sort({ startsAt: 1 }).limit(5).lean(),
-    Conversation.find({ participants: me._id }).lean(),
+    upcomingEventsFor(me, disabled, now),
+    disabled.includes('messages') ? 0 : unreadTotal(me),
   ]);
-
-  let unreadMessages = 0;
-  for (const c of myConversations) {
-    const u = c.unread?.[me._id.toString()] || 0;
-    unreadMessages += u;
-  }
 
   const base = {
     role: me.role,
@@ -66,13 +84,14 @@ export const getDashboard = asyncHandler(async (req, res) => {
     const childIds = me.children || [];
     const [openTickets, childRewards] = await Promise.all([
       Ticket.countDocuments({ submittedBy: me._id, status: { $ne: 'resolved' } }),
-      Reward.countDocuments({ student: { $in: childIds } }),
+      rewardsOff ? 0 : Reward.countDocuments({ student: { $in: childIds } }),
     ]);
-    const children = await User.find({ _id: { $in: childIds } }).select('displayName gradeLevel photoURL').lean();
+    const children = (await User.find({ _id: { $in: childIds }, guardians: me._id }).select('displayName gradeLevel photoURL').lean()).map(withSafePhoto);
     return res.json({ ...base, myOpenTickets: openTickets, children, childRewardCount: childRewards });
   }
 
   // student
+  if (rewardsOff) return res.json({ ...base, recentBadges: [], totalPoints: 0 });
   const myRewards = await Reward.find({ student: me._id }).populate('badge').sort({ awardedAt: -1 }).limit(6).lean();
   const points = myRewards.reduce((s, r) => s + (r.points || 0), 0);
   return res.json({ ...base, recentBadges: myRewards, totalPoints: points });

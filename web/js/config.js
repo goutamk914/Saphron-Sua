@@ -3,7 +3,7 @@
 // API_BASE is empty and requests go to /api/... directly.
 export const CONFIG = {
   API_BASE: '',
-  DEMO_MODE: false, // set true only if the server also runs DEMO_MODE=true
+  // Demo sign-in is decided at runtime by GET /api/auth/config (server DEMO_MODE), not here.
   ALLOWED_EMAIL_DOMAIN: '', // e.g. 'yourschool.org' to restrict sign-in
   FIREBASE: {
     apiKey: 'AIzaSyBCXmCQ7NH6lOzbShg7yfK1wuRwUbW4S-w',
