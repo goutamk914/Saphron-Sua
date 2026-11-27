@@ -5,6 +5,11 @@ export function setTokenGetter(fn) { tokenGetter = fn; }
 /** Current bearer token (fresh Firebase ID token or demo token); null when signed out. */
 export const getToken = () => tokenGetter();
 
+// Called with the error payload when the server says the account must confirm its age first
+// (403 { needsAgeCheck: true }), so the auth layer can show the age gate instead of the page.
+let ageCheckHandler = () => {};
+export function setAgeCheckHandler(fn) { ageCheckHandler = fn; }
+
 /** Encode one value for use as a single API path segment (ids from routes or payloads). */
 export const seg = (value) => encodeURIComponent(String(value ?? ''));
 
@@ -36,6 +41,7 @@ async function req(method, path, body, extraHeaders = {}) {
     err.status = res.status;
     // Structured extras from the server (e.g. reasonRequired, holdUntil).
     err.data = isJson && data && typeof data === 'object' ? data : {};
+    if (res.status === 403 && err.data.needsAgeCheck === true) ageCheckHandler(err.data);
     throw err;
   }
   return data;

@@ -3,12 +3,16 @@ import { httpError } from '../utils/asyncHandler.js';
 import { classroomIdsFor, isInAudience, canPostTo } from './channelService.js';
 import { shapeConversation, PARTICIPANT_FIELDS } from './messaging/shape.js';
 import { findConversation } from './messaging/access.js';
+import { orgScope, sameSchool, isOrgRole } from './tenancy.js';
 
 const CHANNELS_MAX = 500;
-const schoolScope = (schoolId) => (schoolId ? { $or: [{ school: schoolId }, { school: null }] } : {});
+
+/** A channel is only ever visible inside the organization it is filed under. */
+const inOwnOrg = (user, convo) => isOrgRole(user.role) && sameSchool(convo.school, user.school);
 
 /** { inAudience, canPost } for a channel conversation. */
 export async function channelAccess(user, convo, myRooms) {
+  if (!inOwnOrg(user, convo)) return { inAudience: false, canPost: false };
   const rooms = myRooms || await classroomIdsFor(user);
   const inAudience = isInAudience(user, convo, rooms);
   return { inAudience, canPost: canPostTo(user, convo, inAudience) };
@@ -17,7 +21,7 @@ export async function channelAccess(user, convo, myRooms) {
 /** Channels whose audience includes the user, shaped with canPost. */
 export async function listChannelsFor(user) {
   const [channels, rooms] = await Promise.all([
-    Conversation.find({ type: 'channel', ...schoolScope(user.school) }).sort({ lastMessageAt: -1 }).limit(CHANNELS_MAX)
+    Conversation.find({ type: 'channel', ...orgScope(isOrgRole(user.role) ? user.school : null) }).sort({ lastMessageAt: -1 }).limit(CHANNELS_MAX)
       .populate('participants', PARTICIPANT_FIELDS).lean(),
     classroomIdsFor(user),
   ]);

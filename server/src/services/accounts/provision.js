@@ -2,9 +2,8 @@ import User from '../../models/User.js';
 import School from '../../models/School.js';
 import { env } from '../../config/env.js';
 import { SELF_SIGNUP_ROLE } from '../../config/guards.js';
-import { notifyMany } from '../../utils/notify.js';
-import { runInBackground } from '../../utils/background.js';
-import { adminIdsForSchool } from '../safetyService.js';
+import { httpError } from '../../utils/asyncHandler.js';
+import { isAgeLocked, AGE_MESSAGES } from './ageGate.js';
 
 const DUPLICATE_KEY = 11000;
 
@@ -66,24 +65,14 @@ async function createBootstrapAdmin(identity, schoolId) {
   }
 }
 
-function notifyAdminsOfSignup(user) {
-  runInBackground('notify', async () => notifyMany(await adminIdsForSchool(user.school), {
-    type: 'account',
-    title: 'New account waiting for approval',
-    body: `${user.displayName} (${user.email}) signed up and is waiting for approval.`,
-    link: '/users',
-    refModel: 'User',
-    refId: user._id,
-  }));
-}
-
-/** Self-signup: always a parent, inactive and pending until an admin approves. */
-async function createPendingSignup(identity, schoolId) {
-  const user = await User.create({
-    ...baseFields(identity, schoolId), role: SELF_SIGNUP_ROLE, isActive: false, pendingApproval: true,
-  });
-  notifyAdminsOfSignup(user);
-  return user;
+/**
+ * Self-signup: always a general account (role "member", no school), active, and tied to no
+ * organization. It must confirm its age (13+) before it can use anything (middleware/auth.js).
+ * Joining a school later goes through a school-issued parent access code.
+ */
+async function createGeneralAccount(identity) {
+  if (await isAgeLocked(identity.email)) throw httpError(403, AGE_MESSAGES.LOCKED, { ageLocked: true });
+  return User.create({ ...baseFields(identity, undefined), role: SELF_SIGNUP_ROLE, isActive: true, pendingApproval: false });
 }
 
 /**
@@ -92,14 +81,15 @@ async function createPendingSignup(identity, schoolId) {
  */
 export async function provisionUser(identity) {
   await User.init(); // make sure the unique indexes exist before racing on them
+  // Only the first-user bootstrap admin is attached to the (single) organization; nobody else is.
   const org = await School.findOne().select('_id').lean();
   const admin = await createBootstrapAdmin(identity, org?._id);
   if (admin) return admin;
   const raced = await findRacedAccount(identity);
   if (raced || !env.allowSelfSignup) return raced;
-  if ((await User.estimatedDocumentCount()) === 0) return null; // never self-signup into an unclaimed org
+  if ((await User.estimatedDocumentCount()) === 0) return null; // never self-signup into an unclaimed deployment
   try {
-    return await createPendingSignup(identity, org?._id);
+    return await createGeneralAccount(identity);
   } catch (err) {
     if (isDuplicate(err)) return findRacedAccount(identity);
     throw err;

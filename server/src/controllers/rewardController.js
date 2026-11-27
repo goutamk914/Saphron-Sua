@@ -18,7 +18,7 @@ export const listBadges = asyncHandler(async (_req, res) => {
   res.json({ badges });
 });
 
-/** Students whose rewards the user may see: own / own children / a teacher's students / anyone (admin). */
+/** Students whose rewards the user may see: own / own children / a teacher's students / anyone (admin). Any other role: 403. */
 async function scopeStudentIds(me, requested) {
   if (me.role === 'student') return [String(me._id)];
   if (me.role === 'parent') {
@@ -30,7 +30,8 @@ async function scopeStudentIds(me, requested) {
     if (requested && !mine.includes(requested)) throw httpError(403, 'You can only view rewards for your own students.');
     return requested ? [requested] : mine;
   }
-  return requested ? [requested] : null; // admin: everyone
+  if (me.role === 'admin') return requested ? [requested] : null; // admin: everyone
+  throw httpError(403, 'Rewards are only available to school accounts.');
 }
 
 /** Points across ALL of the scoped students' rewards (not just this page). */

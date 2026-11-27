@@ -12,6 +12,8 @@ const auditLogSchema = new Schema(
     at: { type: Date, default: Date.now },
     actor: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     role: { type: String, default: '' },
+    // The actor's organization when the row was written (null for general accounts and the platform owner).
+    school: { type: Schema.Types.ObjectId, ref: 'School', default: null },
     action: { type: String, required: true, index: true },
     targetType: { type: String, default: '' },
     targetId: { type: Schema.Types.ObjectId, index: true },
@@ -26,6 +28,7 @@ const auditLogSchema = new Schema(
 
 auditLogSchema.index({ at: 1 }, { expireAfterSeconds: AUDIT_RETENTION_DAYS * SECONDS_PER_DAY });
 auditLogSchema.index({ studentIds: 1, at: -1 });
+auditLogSchema.index({ school: 1, at: -1 });
 
 const refuse = () => { throw new Error('AuditLog is append-only.'); };
 for (const op of ['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'deleteOne', 'deleteMany', 'findOneAndDelete']) {

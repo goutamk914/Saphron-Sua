@@ -1,6 +1,6 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import Document, { DOC_TYPES } from '../models/Document.js';
-import { ROLES } from '../models/User.js';
+import { ORG_ROLES } from '../models/User.js';
 import { requireText, optionalText } from '../utils/validate.js';
 import { assertTargetClassroom } from '../services/classroomScope.js';
 import { typeForName, matchesMagic, safeFileName } from '../services/documents/fileTypes.js';
@@ -20,7 +20,7 @@ function parseRoles(v) {
   }
   if (!Array.isArray(list)) throw httpError(400, 'visibleToRoles must be a list of roles.');
   const roles = [...new Set(list.map((r) => String(r).trim()).filter(Boolean))];
-  if (roles.some((r) => !ROLES.includes(r))) throw httpError(400, `visibleToRoles must be a subset of ${ROLES.join(', ')}.`);
+  if (roles.some((r) => !ORG_ROLES.includes(r))) throw httpError(400, `visibleToRoles must be a subset of ${ORG_ROLES.join(', ')}.`);
   return roles;
 }
 

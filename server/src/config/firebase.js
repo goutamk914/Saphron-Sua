@@ -67,3 +67,15 @@ export async function lockFirebaseUser(uid, { remove = false } = {}) {
     return 'failed';
   }
 }
+
+/** Best-effort: re-enable a Firebase user disabled by lockFirebaseUser (platform reactivation). Never throws. */
+export async function unlockFirebaseUser(uid) {
+  if (!uid || !isFirebaseReady() || String(uid).startsWith('demo_')) return 'skipped';
+  try {
+    await getAuth().updateUser(uid, { disabled: false });
+    return 'enabled';
+  } catch (err) {
+    console.warn(`[firebase] could not enable user: ${err.code || err.name}`);
+    return 'failed';
+  }
+}

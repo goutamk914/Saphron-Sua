@@ -2,7 +2,6 @@
 // class broadcast (now posts into the classroom's `class` channel).
 import SafetyAlert from '../../models/SafetyAlert.js';
 import Message from '../../models/Message.js';
-import Classroom from '../../models/Classroom.js';
 import { asyncHandler, httpError } from '../../utils/asyncHandler.js';
 import { LIMITS, assertId, requireText, optionalText, sameId } from '../../utils/validate.js';
 import { encrypt, decrypt, AAD } from '../../utils/crypto.js';
@@ -12,6 +11,7 @@ import { alertScopeFilter } from '../../services/safetyScope.js';
 import { ensureClassChannel, resolveAudienceIds } from '../../services/channelService.js';
 import { sendMessage } from '../../services/messaging/send.js';
 import { shapeMessage, SENDER_FIELDS } from '../../services/messaging/shape.js';
+import { loadOrgClassroom } from '../../services/orgClassrooms.js';
 
 const QUEUE_MAX = 200;
 const DECISIONS = ['approve', 'reject'];
@@ -63,8 +63,7 @@ export const broadcast = asyncHandler(async (req, res) => {
   const classroomId = assertId(req.body?.classroomId, 'classroomId');
   const text = requireText(req.body?.body, 'body', LIMITS.MESSAGE_BODY_MAX);
   const subject = optionalText(req.body?.subject, 'subject', SUBJECT_MAX);
-  const classroom = await Classroom.findById(classroomId).lean();
-  if (!classroom) throw httpError(404, 'Classroom not found.');
+  const classroom = await loadOrgClassroom(me, classroomId);
   if (me.role !== 'admin' && !sameId(classroom.teacher, me._id)) throw httpError(403, 'You can only post to your own classroom.');
   const { channel } = await ensureClassChannel(classroom);
   const body = subject ? `${subject}\n\n${text}`.slice(0, LIMITS.MESSAGE_BODY_MAX) : text;

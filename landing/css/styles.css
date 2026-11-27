@@ -311,7 +311,15 @@ h1,h2,h3{font-family:var(--font-display);font-weight:800;letter-spacing:-.02em;l
 .frame__dot{width:11px;height:11px;border-radius:50%;flex:none;}
 .frame__dot:nth-child(1){background:var(--dot-red);}.frame__dot:nth-child(2){background:var(--dot-yellow);}.frame__dot:nth-child(3){background:var(--dot-green);}
 .frame__url{margin-left:12px;font-size:12px;color:var(--muted);background:var(--frame-url-bg);border:1px solid var(--line);border-radius:999px;padding:4px 12px;}
-.frame img{width:100%;display:block;}
+.frame img{width:100%;height:auto;display:block;}
+/* Each screenshot ships in both themes; show the one matching the page theme. */
+.frame .shot--dark{display:none;}
+html[data-theme="dark"] .frame .shot--light{display:none;}
+html[data-theme="dark"] .frame .shot--dark{display:block;}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme="light"]) .frame .shot--light{display:none;}
+  html:not([data-theme="light"]) .frame .shot--dark{display:block;}
+}
 
 /* ============================================================
    Sections

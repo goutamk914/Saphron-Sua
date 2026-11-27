@@ -12,6 +12,9 @@ import { sendMessage } from '../../services/messaging/send.js';
 import { markConversationRead } from '../../services/messaging/read.js';
 import { fetchHistory } from '../../services/messaging/history.js';
 import { listChannelsFor, channelAccess } from '../../services/channelAccess.js';
+import { isMember, sameSchool, oneTenant } from '../../services/tenancy.js';
+import { acceptedPairsAmong } from '../../services/contacts/index.js';
+import { OTHER_TENANT_REASON, canDirectMessage, membersAllConnected } from '../../utils/messagingPolicy.js';
 
 const LIST_MAX = 200;
 const DEFAULT_TYPES = ['dm', 'group', 'broadcast'];
@@ -66,17 +69,20 @@ export const getConversation = asyncHandler(async (req, res) => {
   const convo = await findConversation(req.params.id);
   if (convo.type === 'channel') throw httpError(400, 'Use /api/channels/:id/posts for channels.');
   const member = isParticipant(convo, me._id);
-  if (!member && me.role !== 'admin') throw httpError(403, 'You are not part of this conversation.');
+  // Break-glass reads: an org admin, and only for a conversation filed under their own organization.
+  if (!member && (me.role !== 'admin' || !sameSchool(convo.school, me.school))) throw httpError(403, 'You are not part of this conversation.');
   if (!member) await auditAdminRead(req, convo);
   const page = await fetchHistory(convo._id, { before: parseBefore(req.query.before), limit: parseLimit(req.query.limit), viewer: me });
   if (member) await markConversationRead(me, convo, (await effectiveForRequest(req)).values);
   res.json({ conversation: shapeConversation({ ...convo, unread: {} }, me._id), ...page });
 });
 
-async function findOrCreateDm(me, recipient, school) {
+async function findOrCreateDm(me, recipient) {
   const existing = await Conversation.findOne({ type: 'dm', participants: { $all: [me._id, recipient._id], $size: 2 } }).lean();
   if (existing) return { convo: existing, created: false };
-  const doc = await Conversation.create({ type: 'dm', participants: [me._id, recipient._id], createdBy: me._id, school: school?._id });
+  // Filed under the sender's tenant (the policy check above guarantees it is the recipient's too); null for members.
+  const school = isMember(me) ? null : me.school;
+  const doc = await Conversation.create({ type: 'dm', participants: [me._id, recipient._id], createdBy: me._id, school });
   return { convo: doc.toObject(), created: true };
 }
 
@@ -89,22 +95,42 @@ export const startConversation = asyncHandler(async (req, res) => {
   if (!recipient) throw httpError(404, 'Recipient not found.');
   const school = await schoolForRequest(req);
   assertCanDirectMessage(me, recipient, school, await policyContextFor(me, school));
-  const { convo, created } = await findOrCreateDm(me, recipient, school);
+  const { convo, created } = await findOrCreateDm(me, recipient);
   const populated = await findConversation(convo._id);
   if (created) emitToUsers([recipient._id], 'conversation:new', { conversation: shapeConversation(populated, recipient._id) });
   const message = body ? await sendMessage({ sender: me, convo, body }) : undefined;
   res.status(201).json({ conversationId: String(convo._id), conversation: shapeConversation(populated, me._id), ...(message ? { message } : {}) });
 });
 
+/**
+ * Every send re-checks the tenant wall; a members' group also needs every pair of members to
+ * still be accepted contacts (a removal or a block anywhere in the group pauses it).
+ */
+async function assertGroupSend(me, convo) {
+  const people = await User.find({ _id: { $in: convo.participants.map((p) => p._id) } }).select('role school').lean();
+  if (!oneTenant(people)) throw httpError(403, OTHER_TENANT_REASON);
+  if (!isMember(me)) return;
+  const connected = membersAllConnected(people, await acceptedPairsAmong(people.map((p) => p._id)));
+  if (!connected.allowed) throw httpError(403, connected.reason);
+}
+
 async function assertMayPost(me, convo, school) {
   if (convo.type === 'broadcast' && !STAFF.includes(me.role)) {
     throw httpError(403, 'Only staff may post in class announcements.');
   }
-  if (convo.type !== 'dm' || convo.isSystem) return;
+  if (convo.type === 'group') return assertGroupSend(me, convo);
+  if (convo.type !== 'dm') return;
   const other = convo.participants.find((p) => String(p._id) !== String(me._id));
   if (!other) return;
   const recipient = await User.findById(other._id).select(POLICY_USER_FIELDS).lean();
-  if (recipient) assertCanDirectMessage(me, recipient, school, await policyContextFor(me, school));
+  if (!recipient) return;
+  // A system teacher<->student thread skips only the settings/scope checks, never the tenant or family rules.
+  if (convo.isSystem) {
+    const res = canDirectMessage(me, recipient, {});
+    if (!res.allowed) throw httpError(403, res.reason);
+    return;
+  }
+  assertCanDirectMessage(me, recipient, school, await policyContextFor(me, school));
 }
 
 // POST /api/messages/conversations/:id/messages { body, clientId? }

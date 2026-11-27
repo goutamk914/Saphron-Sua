@@ -146,17 +146,22 @@ describe('M-4: FIELD_ENCRYPTION_KEY is required in production', () => {
   });
 });
 
-describe('H-2: self-signup creates a pending parent', () => {
+describe('H-2: self-signup creates a general (member) account, never an org account', () => {
   const NEWBIE = 'newbie@test.org';
-  const ROGUE = 'rogue@else.org';
+  const LEGACY = 'legacy.pending@test.org';
+  const ROGUE = 'rogue.pending@else.org';
+  const orgId = async () => (await app.models.User.findById(ids[ADMIN]).lean()).school;
+  const legacyPending = async (email) => app.models.User.create({
+    email, displayName: email.split('@')[0], role: 'parent', school: await orgId(), isActive: false, pendingApproval: true,
+  });
 
   afterEach(() => {
     env.allowSelfSignup = false;
-    env.selfSignupRole = 'parent';
+    env.selfSignupRole = 'member';
   });
 
-  test('a new sign-in becomes an inactive, pending parent even if SELF_SIGNUP_ROLE asks for more', async () => {
-    // Arrange (newbie's email matches the school domain: still pending)
+  test('a new sign-in becomes an active general member with no school, even if SELF_SIGNUP_ROLE asks for more', async () => {
+    // Arrange (newbie's email matches the school domain: still a general account)
     env.allowSelfSignup = true;
     env.selfSignupRole = 'admin';
     // Act
@@ -164,21 +169,40 @@ describe('H-2: self-signup creates a pending parent', () => {
     await app.drain();
     // Assert
     assert.equal(me.status, 200);
-    assert.equal(me.body.user.pendingApproval, true);
+    assert.equal(me.body.user.role, 'member');
+    assert.equal(me.body.user.pendingApproval, false);
+    assert.equal(me.body.needsAgeCheck, true);
     const doc = await app.models.User.findOne({ email: NEWBIE }).lean();
-    assert.equal(doc.role, 'parent');
-    assert.equal(doc.isActive, false);
-    const note = await app.models.Notification.findOne({ recipient: ids[ADMIN], type: 'account' }).lean();
-    assert.ok(note, 'admins are notified in-app');
+    assert.equal(doc.role, 'member');
+    assert.equal(doc.isActive, true);
+    assert.equal(doc.school ?? null, null);
+    const note = await app.models.Notification.findOne({ recipient: ids[ADMIN], refId: doc._id }).lean();
+    assert.equal(note, null, 'org admins are not told about general accounts');
   });
 
-  test('a pending account is refused everywhere except GET /api/auth/me', async () => {
+  test('a general account never shows up in the org admin user lists', async () => {
     // Act
-    const res = await app.as(NEWBIE).get('/messages/conversations');
+    const pending = await app.as(ADMIN).get('/admin/users?pending=true');
+    const all = await app.as(ADMIN).get('/admin/users');
+    const byRole = await app.as(ADMIN).get('/admin/users?role=member');
+    // Assert
+    assert.ok(!pending.body.users.some((u) => u.email === NEWBIE));
+    assert.ok(!all.body.users.some((u) => u.email === NEWBIE));
+    assert.equal(byRole.status, 400);
+  });
+
+  test('a legacy pending account is refused everywhere except GET /api/auth/me', async () => {
+    // Arrange
+    await legacyPending(LEGACY);
+    // Act
+    const res = await app.as(LEGACY).get('/messages/conversations');
+    const me = await app.as(LEGACY).get('/auth/me');
     // Assert
     assert.equal(res.status, 403);
     assert.equal(res.body.pending, true);
     assert.equal(res.body.error, 'Your account is waiting for approval by your school administrator.');
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.pendingApproval, true);
   });
 
   test('admins list pending accounts separately from everyone else', async () => {
@@ -187,14 +211,14 @@ describe('H-2: self-signup creates a pending parent', () => {
     const all = await app.as(ADMIN).get('/admin/users');
     const bad = await app.as(ADMIN).get('/admin/users?pending=maybe');
     // Assert
-    assert.deepEqual(pending.body.users.map((u) => u.email), [NEWBIE]);
-    assert.ok(!all.body.users.some((u) => u.email === NEWBIE));
+    assert.deepEqual(pending.body.users.map((u) => u.email), [LEGACY]);
+    assert.ok(!all.body.users.some((u) => u.email === LEGACY));
     assert.equal(bad.status, 400);
   });
 
   test('approval cannot grant admin; approving as teacher activates the account', async () => {
     // Arrange
-    const id = String((await app.models.User.findOne({ email: NEWBIE }).lean())._id);
+    const id = String((await app.models.User.findOne({ email: LEGACY }).lean())._id);
     // Act
     const asAdmin = await app.as(ADMIN).post(`/admin/users/${id}/approve`, { role: 'admin' });
     const byNonAdmin = await app.as(P1).post(`/admin/users/${id}/approve`, { role: 'teacher' });
@@ -207,14 +231,12 @@ describe('H-2: self-signup creates a pending parent', () => {
     assert.equal(ok.body.user.role, 'teacher');
     assert.equal(ok.body.user.pendingApproval, false);
     assert.equal(again.status, 404);
-    assert.equal((await app.as(NEWBIE).get('/messages/conversations')).status, 200);
+    assert.equal((await app.as(LEGACY).get('/messages/conversations')).status, 200);
   });
 
   test('rejecting (deactivating) a pending account ends the waiting state', async () => {
     // Arrange
-    env.allowSelfSignup = true;
-    await app.as(ROGUE).get('/auth/me');
-    const id = String((await app.models.User.findOne({ email: ROGUE }).lean())._id);
+    const id = String((await legacyPending(ROGUE))._id);
     // Act
     const del = await app.as(ADMIN).del(`/admin/users/${id}`);
     const me = await app.as(ROGUE).get('/auth/me');
@@ -222,6 +244,18 @@ describe('H-2: self-signup creates a pending parent', () => {
     assert.equal(del.status, 200);
     assert.equal(me.status, 403);
     assert.match(me.body.error, /deactivated/);
+  });
+
+  test('an org admin cannot approve, edit or deactivate a general account', async () => {
+    // Arrange
+    const id = String((await app.models.User.findOne({ email: NEWBIE }).lean())._id);
+    // Act
+    const approve = await app.as(ADMIN).post(`/admin/users/${id}/approve`, { role: 'parent' });
+    const patch = await app.as(ADMIN).patch(`/admin/users/${id}`, { role: 'parent' });
+    const del = await app.as(ADMIN).del(`/admin/users/${id}`);
+    // Assert
+    assert.deepEqual([approve.status, patch.status, del.status], [404, 404, 404]);
+    assert.equal((await app.models.User.findById(id).lean()).role, 'member');
   });
 });
 

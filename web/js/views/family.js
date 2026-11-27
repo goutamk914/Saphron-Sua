@@ -6,6 +6,7 @@ import { getSettings } from '../settingsStore.js';
 import { convTitle, convAvatar } from './messages/list.js';
 import { messageNode } from './messages/bubbles.js';
 import { lockRow, FALLBACK_SCHEMA, groupSchema, groupLabel, preserveFocus } from './settings/controls.js';
+import { parentCodeForm } from './parentCodeForm.js';
 
 const CHILD_PAGES = [['messages', 'Messages'], ['announcements', 'Announcements'], ['events', 'Events'], ['rewards', 'Rewards']];
 const LOCKABLE_GROUPS = ['Privacy', 'Quiet hours', 'Notifications'];
@@ -34,10 +35,14 @@ function childCard(c) {
 
 function childrenList(body) {
   body.replaceChildren(spinner('Loading your children'));
+  const addChild = el('div', { class: 'card', style: 'margin-top:16px' }, parentCodeForm({
+    title: 'Add a child with a parent code',
+    onLinked: ({ child }) => { toast(`Connected to ${child.displayName}`); childrenList(body); },
+  }));
   api.get('/family/children').then(({ children = [] }) => {
     body.replaceChildren(children.length
       ? el('div', { class: 'grid grid--2' }, children.map(childCard))
-      : empty('No children linked yet', 'Ask your school to link your account to your child.'));
+      : empty('No children linked yet', 'Enter the parent code from your child’s school below, or ask the school to link you.'), addChild);
   }).catch((e) => body.replaceChildren(errorBox(e.message)));
 }
 

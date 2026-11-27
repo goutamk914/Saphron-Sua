@@ -113,6 +113,9 @@ function ipHashKey() {
 /** Salted, non-reversible IP fingerprint for audit trails (never the raw IP). */
 export const ipHash = (ip) => hmacHex(ip || '', ipHashKey());
 
+/** Keyed lookup hash for a secret we must find again but never store (e.g. parent access codes). */
+export const lookupHash = (context, value) => hmacHex(`${context}:${value}`, ipHashKey());
+
 /** Unkeyed SHA-256 for non-secret identifiers (cache keys). Never use for IPs/PII. */
 export const sha256Hex = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 

@@ -1,6 +1,7 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import Survey from '../models/Survey.js';
-import User from '../models/User.js';
+import User, { ORG_ROLES } from '../models/User.js';
+import { orgScope } from '../services/tenancy.js';
 import { notifyMany } from '../utils/notify.js';
 import { assertId, parseLimit, parseBefore } from '../utils/validate.js';
 import { roleAudience } from '../services/classroomScope.js';
@@ -59,9 +60,9 @@ export const getSurvey = asyncHandler(async (req, res) => {
 
 /** Who hears about a newly opened survey: admins notify the role audience; teachers only their classrooms. */
 async function audienceIds(survey, creator) {
-  const roles = survey.audienceRoles?.length ? survey.audienceRoles : ['student', 'parent', 'teacher', 'admin'];
+  const roles = (survey.audienceRoles?.length ? survey.audienceRoles : ORG_ROLES).filter((r) => ORG_ROLES.includes(r));
   if (creator.role === 'admin') {
-    const users = await User.find({ role: { $in: roles }, isActive: true }).select('_id').lean();
+    const users = await User.find({ role: { $in: roles }, isActive: true, ...orgScope(creator.school) }).select('_id').lean();
     return users.map((u) => u._id);
   }
   const classrooms = await classroomIdsFor(creator);

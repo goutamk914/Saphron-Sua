@@ -7,6 +7,8 @@ import { runInBackground } from '../../utils/background.js';
 import { idIn } from '../../utils/validate.js';
 import { scanStudentMessage } from '../safetyService.js';
 import { scanAdultMessage } from '../adultSafety.js';
+import { scanMemberMessage } from '../memberSafety.js';
+import { isMember } from '../tenancy.js';
 import User from '../../models/User.js';
 import { loadSchoolFor } from '../orgContext.js';
 import { effectiveSettings } from '../../utils/settings.js';
@@ -66,6 +68,10 @@ export async function liveRecipients(sender, convo, recipientIds) {
 
 function queueSafetyScan({ sender, convo, msg, body, kind }) {
   if (kind !== 'text') return;
+  if (isMember(sender)) {
+    if (CHAT_TYPES.includes(convo.type)) runInBackground('safety', () => scanMemberMessage({ message: msg, convo, sender, body }));
+    return;
+  }
   if (sender.role === 'student') {
     runInBackground('safety', () => scanStudentMessage({ message: msg, convo, student: sender, body }));
   } else if (CHAT_TYPES.includes(convo.type)) {

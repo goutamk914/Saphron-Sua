@@ -3,7 +3,13 @@ import { safePhotoURL, withSafePhoto } from '../utils/profile.js';
 
 const { Schema } = mongoose;
 
-export const ROLES = ['student', 'parent', 'teacher', 'admin'];
+// Organization (school) roles. Every audience, default and fan-out uses ORG_ROLES so a
+// general account never lands in an org audience.
+export const ORG_ROLES = Object.freeze(['student', 'parent', 'teacher', 'admin']);
+// A general account: not tied to any organization (school is always null).
+export const MEMBER_ROLE = 'member';
+export const ROLES = Object.freeze([...ORG_ROLES, MEMBER_ROLE]);
+export const PLATFORM_ROLES = Object.freeze(['owner']);
 
 const notificationPrefsSchema = new Schema(
   {
@@ -47,9 +53,13 @@ const userSchema = new Schema(
     displayName: { type: String, required: true, trim: true },
     photoURL: { type: String, default: '', set: safePhotoURL },
     role: { type: String, enum: ROLES, required: true, index: true },
+    // Platform owner (set at sign-in from PLATFORM_OWNER_EMAILS; general accounts only).
+    platformRole: { type: String, enum: PLATFORM_ROLES, index: true, sparse: true },
 
-    // Org scoping - supports multi-school deployments later.
+    // Tenant: the organization this account belongs to; null for a general (member) account.
     school: { type: Schema.Types.ObjectId, ref: 'School' },
+    // General accounts confirm they are 13 or older; only this timestamp is stored, never the date of birth.
+    ageConfirmedAt: { type: Date },
 
     // Student-specific
     gradeLevel: { type: String }, // e.g. "K", "1"..."5"
@@ -90,6 +100,7 @@ const userSchema = new Schema(
 
 userSchema.index({ guardians: 1 });
 userSchema.index({ children: 1 });
+userSchema.index({ school: 1, role: 1, isActive: 1 });
 
 userSchema.methods.toSafeJSON = function toSafeJSON() {
   const obj = this.toObject({ versionKey: false });

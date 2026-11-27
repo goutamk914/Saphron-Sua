@@ -150,9 +150,10 @@ describe('M6: channels that students read keep the family boundary', () => {
   });
 
   test('on an existing "everyone" channel that students read, parents cannot post', async () => {
-    // Arrange: legacy data written before this rule
+    // Arrange: legacy data written before this rule (filed under the org: channels with no school are invisible)
+    const school = (await app.models.User.findById(ids[T1]).lean()).school;
     const legacy = await app.models.Conversation.create({
-      type: 'channel', name: 'Legacy', createdBy: ids[T1], participants: [],
+      type: 'channel', school, name: 'Legacy', createdBy: ids[T1], participants: [],
       channel: { kind: 'class', postingPolicy: 'everyone', managers: [], audience: { roles: ['student', 'parent', 'teacher'], classrooms: [rooms['Room 1']] } },
     });
     // Act

@@ -1,6 +1,6 @@
 import Conversation, { CHANNEL_KINDS, POSTING_POLICIES } from '../models/Conversation.js';
 import Message from '../models/Message.js';
-import User, { ROLES } from '../models/User.js';
+import User, { ORG_ROLES } from '../models/User.js';
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { LIMITS, requireText, optionalText, toIdList, parseLimit, parseBefore, sameId } from '../utils/validate.js';
 import { schoolForRequest } from '../services/orgContext.js';
@@ -9,13 +9,15 @@ import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
 import { listChannelsFor, loadReadableChannel } from '../services/channelAccess.js';
 import { shapeConversation } from '../services/messaging/shape.js';
 import { findConversation } from '../services/messaging/access.js';
+import { sameSchool } from '../services/tenancy.js';
+import { assertOrgClassrooms } from '../services/orgClassrooms.js';
 import { fetchHistory } from '../services/messaging/history.js';
 import { sendMessage } from '../services/messaging/send.js';
 import { markConversationRead } from '../services/messaging/read.js';
 
 function parseRoles(v) {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || v.some((r) => !ROLES.includes(r))) throw httpError(400, `audience.roles must be a subset of ${ROLES.join(', ')}.`);
+  if (!Array.isArray(v) || v.some((r) => !ORG_ROLES.includes(r))) throw httpError(400, `audience.roles must be a subset of ${ORG_ROLES.join(', ')}.`);
   return [...new Set(v)];
 }
 
@@ -44,7 +46,10 @@ function parseChannelInput(body, { partial }) {
 }
 
 async function assertMayManage(me, classrooms) {
-  if (me.role === 'admin') return;
+  if (me.role === 'admin') {
+    await assertOrgClassrooms(me, classrooms); // never another organization's classroom
+    return;
+  }
   if (me.role !== 'teacher') throw httpError(403, 'Only admins and teachers can manage channels.');
   const mine = await classroomIdsFor(me);
   if (!classrooms?.length || classrooms.some((c) => !mine.includes(c))) {
@@ -65,7 +70,7 @@ async function assertChannelSafety(me, { managerIds, postingPolicy, roles }) {
     throw httpError(403, 'Only an admin can let everyone post in a channel that students read.');
   }
   if (!managerIds?.length) return;
-  const managers = await User.find({ _id: { $in: managerIds }, isActive: true }).select('role').lean();
+  const managers = await User.find({ _id: { $in: managerIds }, isActive: true, school: me.school }).select('role').lean();
   if (managers.length !== managerIds.length) throw httpError(400, 'One or more managers were not found.');
   if (me.role !== 'admin' && studentAudience && managers.some((m) => !STAFF_ROLES.includes(m.role))) {
     throw httpError(400, 'Managers of a channel that students read must be teachers or admins.');
@@ -112,11 +117,17 @@ function channelPatch(input) {
   return set;
 }
 
+/** A channel filed under the caller's own organization (404 otherwise, so other orgs' ids are not confirmed). */
+async function loadOwnOrgChannel(id, me) {
+  const convo = await findConversation(id, { populate: false });
+  if (convo.type !== 'channel' || !sameSchool(convo.school, me.school)) throw httpError(404, 'Channel not found.');
+  return convo;
+}
+
 // PATCH /api/channels/:id
 export const updateChannel = asyncHandler(async (req, res) => {
   const me = req.user;
-  const convo = await findConversation(req.params.id, { populate: false });
-  if (convo.type !== 'channel') throw httpError(404, 'Channel not found.');
+  const convo = await loadOwnOrgChannel(req.params.id, me);
   const input = parseChannelInput(req.body, { partial: true });
   if (me.role !== 'admin') {
     if (!sameId(convo.createdBy, me._id)) throw httpError(403, 'Only the channel creator or an admin can edit this channel.');
@@ -134,8 +145,7 @@ export const updateChannel = asyncHandler(async (req, res) => {
 
 // DELETE /api/channels/:id (admin)
 export const deleteChannel = asyncHandler(async (req, res) => {
-  const convo = await findConversation(req.params.id, { populate: false });
-  if (convo.type !== 'channel') throw httpError(404, 'Channel not found.');
+  const convo = await loadOwnOrgChannel(req.params.id, req.user);
   await Promise.all([Message.deleteMany({ conversation: convo._id }), Conversation.deleteOne({ _id: convo._id })]);
   await recordAudit(req, { action: AUDIT_ACTIONS.CHANNEL_DELETE, targetType: 'Conversation', targetId: convo._id });
   res.json({ ok: true });

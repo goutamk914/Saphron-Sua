@@ -3,14 +3,17 @@ import User from '../models/User.js';
 import { effectiveSettings } from '../utils/settings.js';
 import { loadSchoolFor } from '../services/orgContext.js';
 import { emitToUsers, isOnline } from './bus.js';
+import { blockedAmong } from '../services/contacts/index.js';
 
 const QUERY_MAX = 100;
 const CHAT_TYPES = ['dm', 'group'];
 
-/** People who share a DM/group with the user (they care about presence). */
+/** People who share a DM/group with the user (they care about presence), minus anyone with a block between them. */
 async function contactIds(userId) {
-  const ids = await Conversation.distinct('participants', { participants: userId, type: { $in: CHAT_TYPES } });
-  return ids.map(String).filter((id) => id !== String(userId));
+  const ids = (await Conversation.distinct('participants', { participants: userId, type: { $in: CHAT_TYPES } }))
+    .map(String).filter((id) => id !== String(userId));
+  const blocked = await blockedAmong(userId, ids);
+  return ids.filter((id) => !blocked.has(id));
 }
 
 export async function broadcastPresence(user, online, showOnline) {

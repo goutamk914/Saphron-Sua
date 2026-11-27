@@ -5,6 +5,8 @@ import {
   recheckVerification, resendVerification, refresh, loginDemo,
 } from '../auth.js';
 import { signOutEverywhere } from '../signout.js';
+import { parentCodeForm } from './parentCodeForm.js';
+import { ageGateCard } from './ageGate.js';
 import { toggleTheme, currentTheme } from '../theme.js';
 
 const BIG = [['google', 'Continue with Google'], ['microsoft', 'Continue with Microsoft']];
@@ -36,6 +38,14 @@ function verifyPanel(message, run) {
   ]);
 }
 
+/** The server will not create a general account for this email right now (age lockout). */
+function ageLockedPanel(message, run) {
+  return el('div', { class: 'error-box', role: 'alert', style: 'margin-top:14px;display:grid;gap:10px' }, [
+    el('span', { text: message }),
+    el('div', {}, smallBtn('Sign out', 'btn--ghost', () => run(signOutEverywhere))),
+  ]);
+}
+
 /** A signed-in self-signup that a school admin has not approved yet. */
 function pendingCard(pending) {
   const status = el('p', { class: 'helper', style: 'margin-top:12px' });
@@ -47,6 +57,11 @@ function pendingCard(pending) {
   return el('div', { class: 'login__card' }, [
     el('h2', { class: 'display', style: 'font-size:28px', text: 'Waiting for approval' }),
     el('p', { class: 'helper', style: 'margin:8px 0 18px', text: `Thanks for signing up${pending.email ? ' as ' + pending.email : ''}. Your school administrator needs to approve your account before you can use Saphron Sua.` }),
+    parentCodeForm({
+      hint: 'Enter the one-time code your child’s school gave you and you’re in right away. No approval wait.',
+      onLinked: () => run(refresh),
+    }),
+    el('p', { class: 'helper', style: 'margin:16px 0 8px', text: 'No code? You can keep waiting for an administrator instead.' }),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
       smallBtn('Check again', 'btn--primary', check),
       smallBtn('Sign out', 'btn--ghost', () => run(signOutEverywhere)),
@@ -73,7 +88,9 @@ export default function loginView() {
   const showErr = (m) => errBox.replaceChildren(el('div', { class: 'error-box', style: 'margin-top:14px', text: m }));
   const run = makeRunner(showErr);
   if (st.pending) return loginShell(pendingCard(st.pending));
-  if (st.needsVerification && st.error) errBox.replaceChildren(verifyPanel(st.error, run));
+  if (st.ageCheck) return loginShell(ageGateCard(st.ageCheck));
+  if (st.ageLocked && st.error) errBox.replaceChildren(ageLockedPanel(st.error, run));
+  else if (st.needsVerification && st.error) errBox.replaceChildren(verifyPanel(st.error, run));
   else if (st.error) showErr(st.error);
 
   const hero = el('div', { class: 'login__hero' }, [
@@ -125,7 +142,7 @@ export default function loginView() {
     emailForm,
     st.demoMode ? demoPanel(run) : null,
     !firebaseConfigured ? el('p', { class: 'helper', style: 'margin-top:12px', text: 'Sign-in is not configured yet.' }) : null,
-    st.notice ? el('p', { class: 'helper', role: 'status', style: 'margin-top:12px', text: st.notice }) : null,
+    st.notice ? el('p', { class: 'helper login__notice', role: 'status', text: st.notice }) : null,
     errBox,
   ]);
   return loginShell(card, hero);

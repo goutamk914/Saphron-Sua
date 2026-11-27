@@ -167,6 +167,8 @@ h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 800; lett
 
 /* dashed-circle brand motif */
 .dashmark { position: relative; display: inline-grid; place-items: center; }
+/* Bloom logo sits on a plum chip (like the app icon) so its orange petals read on any background. */
+.dashmark > img { width: 100%; height: 100%; padding: 12%; border-radius: 50%; background: #3d152a; box-sizing: border-box; }
 .dashmark::before {
   content: ''; position: absolute; inset: -8px; border-radius: 50%;
   border: 2px dashed currentColor; opacity: .55;
@@ -333,7 +335,7 @@ html[data-theme='dark'] .avatar { background: linear-gradient(135deg, var(--peac
 .stat__ico.coral { background: rgba(255,81,79,.14); color: var(--coral); }
 .stat__ico.blue { background: rgba(75,184,232,.14); color: #6cc6f0; }
 .stat__ico.grape { background: rgba(139,111,240,.16); color: #a891ff; }
-.stat b { font-size: 26px; font-weight: 800; line-height: 1; }
+.stat b { display: block; margin-bottom: 4px; font-size: 26px; font-weight: 800; line-height: 1; }
 .stat span { color: var(--muted); font-size: 13px; }
 
 .action { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); transition: border-color .15s, transform .1s, background .15s; }

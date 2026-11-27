@@ -61,7 +61,7 @@ export const putPolicies = asyncHandler(async (req, res) => {
   await School.updateOne({ _id: school._id }, { $set: { policies } });
   await recordAudit(req, { action: AUDIT_ACTIONS.POLICY_UPDATE, targetType: 'School', targetId: school._id });
   const updated = await School.findById(school._id).lean();
-  const affected = await User.find({ role: { $in: POLICY_ROLES }, isActive: true }).select('_id').lean();
+  const affected = await User.find({ role: { $in: POLICY_ROLES }, isActive: true, school: school._id }).select('_id').lean();
   emitToUsers(affected.map((u) => u._id), 'settings:updated', {});
   res.json({ policies: policiesOf(updated) });
 });

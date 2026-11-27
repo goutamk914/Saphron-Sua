@@ -6,7 +6,10 @@ import { connect, disconnect, on } from './realtime.js';
 import { startNotifier, stopNotifier } from './notifier.js';
 import { registerServiceWorker } from './push.js';
 
-let session = null; // { userId, ready: Promise, setup: boolean }
+let session = null; // { key, ready: Promise, setup: boolean }
+
+// A new session when the user changes or their role does (a member who joins a school as a parent).
+const sessionKey = (profile) => `${profile?._id}|${profile?.role}`;
 
 onSettings(({ values, loaded }) => {
   if (!loaded) return;
@@ -14,6 +17,7 @@ onSettings(({ values, loaded }) => {
   setReduceMotion(values['appearance.reduceMotion']);
 });
 
+// Only an organization admin can be sent to the setup wizard (never a member or the platform owner).
 async function loadOrgStatus(profile) {
   if (profile.role !== 'admin') return false;
   try {
@@ -28,9 +32,9 @@ async function loadOrgStatus(profile) {
 
 /** Starts (once per user) and resolves when the app can render routes. */
 export function ensureSession(profile) {
-  if (session && session.userId === profile._id) return session.ready;
+  if (session && session.key === sessionKey(profile)) return session.ready;
   endSession();
-  const s = { userId: profile._id, setup: false, ready: null };
+  const s = { key: sessionKey(profile), setup: false, ready: null };
   s.ready = (async () => {
     const [, needsSetup] = await Promise.all([loadSettings(), loadOrgStatus(profile)]);
     s.setup = needsSetup;
@@ -44,7 +48,7 @@ export function ensureSession(profile) {
   session = s;
   return s.ready;
 }
-export const sessionReady = (profile) => Boolean(session && session.userId === profile?._id && session.done);
+export const sessionReady = (profile) => Boolean(session && session.key === sessionKey(profile) && session.done);
 export const needsSetup = () => Boolean(session?.setup);
 export function markSetupComplete() { if (session) session.setup = false; }
 

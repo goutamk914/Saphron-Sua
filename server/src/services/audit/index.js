@@ -25,7 +25,33 @@ export const AUDIT_ACTIONS = Object.freeze({
   DOCUMENT_DOWNLOAD: 'document.download',
   CHANNEL_DELETE: 'channel.delete',
   MODERATION_ACK: 'moderation.ack',
+  PARENT_CODE_ISSUE: 'parent_code.issue',
+  PARENT_CODE_REVOKE: 'parent_code.revoke',
+  PARENT_CODE_REDEEM: 'parent_code.redeem',
+  ACCOUNT_AGE_CONFIRMED: 'account.age.confirmed',
+  ACCOUNT_AGE_REFUSED: 'account.age.refused',
+  CONTACT_REQUEST: 'contact.request',
+  CONTACT_ACCEPT: 'contact.accept',
+  CONTACT_DECLINE: 'contact.decline',
+  CONTACT_REMOVE: 'contact.remove',
+  CONTACT_BLOCK: 'contact.block',
+  CONTACT_REPORT: 'contact.report',
+  PLATFORM_OWNER_GRANT: 'platform.owner.grant',
+  PLATFORM_OWNER_REVOKE: 'platform.owner.revoke',
+  PLATFORM_USERS_LIST: 'platform.users.list',
+  PLATFORM_USER_READ: 'platform.user.read',
+  PLATFORM_USER_DEACTIVATE: 'platform.user.deactivate',
+  PLATFORM_USER_REACTIVATE: 'platform.user.reactivate',
+  PLATFORM_ORGS_LIST: 'platform.orgs.list',
+  PLATFORM_REPORTS_LIST: 'platform.reports.list',
+  PLATFORM_REPORT_UPDATE: 'platform.report.update',
+  PLATFORM_DELETIONS_LIST: 'platform.deletions.list',
+  PLATFORM_DELETION_DECISION: 'platform.deletion.decision',
 });
+
+// Rows about general accounts and the platform console. Organization admins never see them
+// in their audit log (controllers/auditController.js).
+export const NON_ORG_AUDIT_PREFIXES = Object.freeze(['platform.', 'contact.', 'account.']);
 
 const META_MAX_KEYS = 12;
 const REASON_MAX = 200;
@@ -49,6 +75,7 @@ export async function recordAudit(req, { action, targetType = '', targetId, stud
   return AuditLog.create({
     actor: idOf(req?.user),
     role: req?.user?.role || '',
+    school: req?.user?.role === 'member' ? null : idOf(req?.user?.school) ?? null,
     action,
     targetType,
     targetId: idOf(targetId),

@@ -8,8 +8,13 @@ import { notifyMany } from '../../utils/notify.js';
 import { runInBackground } from '../../utils/background.js';
 import { shapeConversation } from '../../services/messaging/shape.js';
 import { findConversation, loadPolicyUsers, disabledMap, disabledOf, policyContextFor } from '../../services/messaging/access.js';
+import { isMember } from '../../services/tenancy.js';
+import { acceptedPairsAmong } from '../../services/contacts/index.js';
 
 const idStr = (x) => String(x?._id ?? x);
+
+/** Accepted contact pairs among the people (only needed, and only loaded, when a member is involved). */
+const pairsFor = async (people) => (people.some(isMember) ? { acceptedPairs: await acceptedPairsAmong(people.map((p) => p._id)) } : {});
 
 async function loadMembers(ids, me) {
   const others = ids.filter((id) => id !== idStr(me));
@@ -40,6 +45,7 @@ export const createGroup = asyncHandler(async (req, res) => {
   const members = await loadMembers(memberIds, me);
   const verdict = canCreateGroup(me, members, {
     creatorDisabled: disabledOf(me, school), disabledById: disabledMap(members, school), ...(await policyContextFor(me, school)),
+    ...(await pairsFor([me, ...members])),
   });
   if (!verdict.allowed) throw httpError(403, verdict.reason);
   const doc = await Conversation.create({
@@ -84,9 +90,10 @@ function nextAdmins(admins, finalIds, participants) {
   return staffFirst.length ? [idStr(staffFirst[0])] : [];
 }
 
-async function assertNewcomers(me, added, disabledById, school) {
+async function assertNewcomers(me, added, disabledById, school, people) {
   if (!added.length) return;
-  const verdict = checkGroupMembers(me, await loadMembers(added, me), disabledById, await policyContextFor(me, school));
+  const extra = { ...(await policyContextFor(me, school)), ...(await pairsFor(people)) };
+  const verdict = checkGroupMembers(me, await loadMembers(added, me), disabledById, extra);
   if (!verdict.allowed) throw httpError(403, verdict.reason);
 }
 
@@ -104,8 +111,8 @@ async function planMembership(me, convo, addIds, removeIds, school) {
     ? await pruneStrandedParents(proposed, added)
     : { people: await loadPolicyUsers(proposed), finalIds: proposed };
   const disabledById = disabledMap(settled.people, school);
-  await assertNewcomers(me, added, disabledById, school);
-  const composition = checkGroupComposition(settled.people, disabledById);
+  await assertNewcomers(me, added, disabledById, school, settled.people);
+  const composition = checkGroupComposition(settled.people, disabledById, await pairsFor(settled.people));
   if (!composition.allowed) throw httpError(403, composition.reason);
   return { added, finalIds: settled.finalIds };
 }

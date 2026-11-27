@@ -1,9 +1,15 @@
 // New DM / new group modals with recipient search and multi-select chips.
 import { el, avatar, modal, toast, field, errorBox } from '../../ui.js';
 import { api } from '../../api.js';
+import { getState } from '../../auth.js';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MIN_CHARS = 2;
+
+// General accounts can only message accepted contacts; school accounts follow their school's rules.
+const noOneFoundText = () => (getState().profile?.role === 'member'
+  ? 'No one found. You can message people who accepted your contact request. Add people in Contacts.'
+  : 'No one found. You can only message people your school allows.');
 
 /**
  * Searchable recipient picker (GET /api/messages/recipients?q=).
@@ -51,7 +57,7 @@ export function recipientPicker({ multi, exclude = [], onChange }) {
       const { recipients = [] } = await api.get('/messages/recipients?q=' + encodeURIComponent(input.value.trim()));
       if (mySeq !== seq) return;
       const list = recipients.filter((r) => !exclude.includes(r._id));
-      results.replaceChildren(...(list.length ? list.map(resultRow) : [el('div', { class: 'helper picker__none', text: 'No one found. You can only message people your school allows.' })]));
+      results.replaceChildren(...(list.length ? list.map(resultRow) : [el('div', { class: 'helper picker__none', text: noOneFoundText() })]));
     } catch (e) {
       if (mySeq === seq) results.replaceChildren(errorBox(e.message));
     }

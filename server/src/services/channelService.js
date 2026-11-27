@@ -1,7 +1,8 @@
 import Conversation from '../models/Conversation.js';
 import Classroom from '../models/Classroom.js';
-import User, { ROLES } from '../models/User.js';
+import User, { ORG_ROLES } from '../models/User.js';
 import { idIn } from '../utils/validate.js';
+import { orgScope } from './tenancy.js';
 
 const idStr = (x) => String(x?._id ?? x);
 const uniq = (ids) => [...new Set(ids.filter(Boolean).map(idStr))];
@@ -9,14 +10,17 @@ const uniq = (ids) => [...new Set(ids.filter(Boolean).map(idStr))];
 export const PTA_DEFAULT_ROLES = ['parent', 'teacher', 'student'];
 export const CLASS_ROLES = ['student', 'parent', 'teacher'];
 
-/** Classroom ids that put a user "in" a classroom (parents via their children). */
+const STUDENT_SOURCE = { parent: (user) => user.children || [], student: (user) => [user._id] };
+
+/** Classroom ids that put a user "in" a classroom (parents via their children). Any other role: none. */
 export async function classroomIdsFor(user) {
-  if (user.role === 'admin') return [];
   if (user.role === 'teacher') {
     const rooms = await Classroom.find({ teacher: user._id }).select('_id').lean();
     return uniq([...rooms.map((r) => r._id), ...(user.teachesClassrooms || [])]);
   }
-  const studentIds = user.role === 'parent' ? (user.children || []) : [user._id];
+  const source = STUDENT_SOURCE[user.role];
+  if (!source) return [];
+  const studentIds = source(user);
   const [rooms, students] = await Promise.all([
     Classroom.find({ students: { $in: studentIds } }).select('_id').lean(),
     User.find({ _id: { $in: studentIds } }).select('classroom').lean(),
@@ -24,8 +28,9 @@ export async function classroomIdsFor(user) {
   return uniq([...rooms.map((r) => r._id), ...students.map((s) => s.classroom)]);
 }
 
-/** Pure audience check given the user's classroom ids. Admins see every channel. */
+/** Pure audience check given the user's classroom ids. Admins see every channel of their org (checked by the caller). */
 export function isInAudience(user, convo, myClassroomIds) {
+  if (!ORG_ROLES.includes(user.role)) return false;
   if (user.role === 'admin') return true;
   const roles = convo.channel?.audience?.roles || [];
   const rooms = (convo.channel?.audience?.classrooms || []).map(idStr);
@@ -55,41 +60,44 @@ export function canPostTo(user, convo, inAudience) {
   return true;
 }
 
-const schoolScope = (schoolId) => (schoolId ? { $or: [{ school: schoolId }, { school: null }] } : {});
-
-async function studentIdsInRooms(roomIds) {
+/** Rooms and their students, only inside the channel's own organization. */
+async function studentIdsInRooms(roomIds, schoolId) {
+  const org = orgScope(schoolId);
   const [rooms, assigned] = await Promise.all([
-    Classroom.find({ _id: { $in: roomIds } }).select('students teacher').lean(),
-    User.find({ classroom: { $in: roomIds }, role: 'student' }).select('_id').lean(),
+    Classroom.find({ _id: { $in: roomIds }, ...org }).select('students teacher').lean(),
+    User.find({ classroom: { $in: roomIds }, role: 'student', ...org }).select('_id').lean(),
   ]);
   return { rooms, studentIds: uniq([...rooms.flatMap((r) => r.students || []), ...assigned.map((u) => u._id)]) };
 }
 
 async function classroomAudience(roomIds, roles, schoolId) {
-  const { rooms, studentIds } = await studentIdsInRooms(roomIds);
-  const students = await User.find({ _id: { $in: studentIds }, isActive: true }).select('guardians').lean();
+  const org = orgScope(schoolId);
+  const { rooms, studentIds } = await studentIdsInRooms(roomIds, schoolId);
+  const students = await User.find({ _id: { $in: studentIds }, role: 'student', isActive: true, ...org }).select('guardians').lean();
+  const teachers = roles.includes('teacher')
+    ? await User.find({ _id: { $in: rooms.map((r) => r.teacher) }, isActive: true, ...org }).select('_id').lean() : [];
   // Parents count only when both sides of the guardian link agree.
   const parents = await User.find({
-    role: 'parent', isActive: true,
+    role: 'parent', isActive: true, ...org,
     children: { $in: students.map((s) => s._id) }, _id: { $in: students.flatMap((s) => s.guardians || []) },
   }).select('_id children').lean();
   const admins = roles.includes('admin')
-    ? await User.find({ role: 'admin', isActive: true, ...schoolScope(schoolId) }).select('_id').lean() : [];
+    ? await User.find({ role: 'admin', isActive: true, ...orgScope(schoolId) }).select('_id').lean() : [];
   return uniq([
     ...(roles.includes('student') ? students.map((s) => s._id) : []),
-    ...(roles.includes('teacher') ? rooms.map((r) => r.teacher) : []),
+    ...teachers.map((t) => t._id),
     ...(roles.includes('parent') ? parents.map((p) => p._id) : []),
     ...admins.map((a) => a._id),
   ]);
 }
 
-/** Every active user id in a channel's audience (for unread + notifications). */
+/** Every active user id in a channel's audience (for unread + notifications). Only org roles, only the channel's org. */
 export async function resolveAudienceIds(convo) {
   const audience = convo.channel?.audience || {};
-  const roles = audience.roles?.length ? audience.roles : ROLES;
+  const roles = (audience.roles?.length ? audience.roles : ORG_ROLES).filter((r) => ORG_ROLES.includes(r));
   const rooms = audience.classrooms || [];
   if (rooms.length) return classroomAudience(rooms, roles, convo.school);
-  const users = await User.find({ role: { $in: roles }, isActive: true, ...schoolScope(convo.school) }).select('_id').lean();
+  const users = await User.find({ role: { $in: roles }, isActive: true, ...orgScope(convo.school) }).select('_id').lean();
   return uniq(users.map((u) => u._id));
 }
 
@@ -106,12 +114,12 @@ export async function ensureClassChannel(classroom) {
 }
 
 const SCHOOL_CHANNELS = {
-  schoolAnnouncements: { kind: 'announcement', name: 'School announcements', description: 'Official news from the school.', postingPolicy: 'admins', roles: ROLES },
+  schoolAnnouncements: { kind: 'announcement', name: 'School announcements', description: 'Official news from the school.', postingPolicy: 'admins', roles: ORG_ROLES },
   pta: { kind: 'pta', name: 'PTA', description: 'Parent Teacher Association updates.', postingPolicy: 'managers', roles: PTA_DEFAULT_ROLES },
 };
 
 async function ensureSchoolChannel(spec, school, createdBy) {
-  const exists = await Conversation.exists({ type: 'channel', isSystem: true, 'channel.kind': spec.kind, ...schoolScope(school?._id) });
+  const exists = await Conversation.exists({ type: 'channel', isSystem: true, 'channel.kind': spec.kind, ...orgScope(school?._id) });
   if (exists) return false;
   await Conversation.create({
     type: 'channel', school: school?._id, name: spec.name, description: spec.description, createdBy, isSystem: true,

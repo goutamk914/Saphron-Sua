@@ -6,7 +6,7 @@ import { on } from '../realtime.js';
 import { refreshCounts } from '../notifier.js';
 import { safeLink } from '../links.js';
 
-const TYPE_ICON = { message: 'chat', ticket: 'ticket', event: 'calendar', announcement: 'megaphone', survey: 'clipboard', reward: 'award', moderation: 'shield', safety: 'shield', document: 'folder' };
+const TYPE_ICON = { message: 'chat', ticket: 'ticket', event: 'calendar', announcement: 'megaphone', survey: 'clipboard', reward: 'award', moderation: 'shield', safety: 'shield', document: 'folder', account: 'userPlus' };
 
 export default function notificationsView() {
   const panel = el('div', {}, spinner('Loading'));

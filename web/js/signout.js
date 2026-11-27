@@ -21,12 +21,13 @@ function clearStore(getStorage) {
 /**
  * Order matters: the push unsubscribe needs the still-valid token, so it runs before the
  * session and the Firebase user are cleared. Firebase signOut also clears its IndexedDB copy.
+ * `opts.notice` is shown on the sign-in page afterwards (e.g. why the account was removed).
  */
-export async function signOutEverywhere() {
+export async function signOutEverywhere(opts = {}) {
   await unsubscribePush();
   await closeAllNotifications();
   endSession(); // socket disconnect, notifier counts/banners, cached settings
   clearStore(() => window.localStorage);
   clearStore(() => window.sessionStorage);
-  await logout();
+  await logout({ notice: opts.notice || null });
 }

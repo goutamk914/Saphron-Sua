@@ -1,7 +1,8 @@
 // Boot-time configuration guards (pure; no env or I/O imports so tests can call them directly).
 import { keyringProblem, isValidFieldKey } from './keyring.js';
 
-export const SELF_SIGNUP_ROLE = 'parent';
+// A new self-signup is always a general account (see services/accounts/provision.js).
+export const SELF_SIGNUP_ROLE = 'member';
 export { isValidFieldKey };
 
 const LOCAL_ORIGIN_RE = /localhost|127\.0\.0\.1|\[::1\]/i;
@@ -53,7 +54,7 @@ export function bootConfigProblems(cfg) {
   if (key && isProd) errors.push(`${key} Messages and safety data would be stored unencrypted.`);
   else if (key) warnings.push(`${key} Sensitive fields will be stored in plain text (development only).`);
   if (cfg.selfSignupRole && cfg.selfSignupRole !== SELF_SIGNUP_ROLE) {
-    warnings.push(`SELF_SIGNUP_ROLE="${cfg.selfSignupRole}" is ignored; self-signup always creates a pending "${SELF_SIGNUP_ROLE}" account.`);
+    warnings.push(`SELF_SIGNUP_ROLE="${cfg.selfSignupRole}" is ignored; self-signup always creates a general "${SELF_SIGNUP_ROLE}" account.`);
   }
   return { errors, warnings };
 }

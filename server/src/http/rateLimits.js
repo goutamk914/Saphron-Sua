@@ -21,7 +21,11 @@ const DEFAULT_LIMITS = Object.freeze({
   startConversation: 20, // per user per hour
   recipientSearch: 30, // per user per minute
   pushSubscribe: 10, // per user per day
+  parentCodeFailures: 10, // wrong parent access codes per user per hour
+  parentCodeFailuresIp: 50, // wrong parent access codes per IP per hour (many accounts, one attacker)
   handshakes: 30, // Socket.IO handshakes per IP per minute
+  contactRequests: 20, // contact requests a general account may send per day
+  contactReports: 10, // reports a general account may file per day
 });
 
 let limits = { ...DEFAULT_LIMITS };
@@ -83,6 +87,10 @@ export const sendMessageLimiters = [makeLimiter('sendMessage', MINUTE, { byUser:
 export const startConversationLimiter = makeLimiter('startConversation', HOUR, { byUser: true });
 export const recipientSearchLimiter = makeLimiter('recipientSearch', MINUTE, { byUser: true });
 export const pushSubscribeLimiter = makeLimiter('pushSubscribe', DAY, { byUser: true });
+export const parentCodeFailureLimiter = makeLimiter('parentCodeFailures', HOUR, { byUser: true, skipSuccessfulRequests: true });
+export const parentCodeIpFailureLimiter = makeLimiter('parentCodeFailuresIp', HOUR, { skipSuccessfulRequests: true });
+export const contactRequestLimiter = makeLimiter('contactRequests', DAY, { byUser: true });
+export const contactReportLimiter = makeLimiter('contactReports', DAY, { byUser: true });
 
 // ---- Socket.IO handshake throttle (per client IP, fixed window, bounded memory) ----
 const HANDSHAKE_TRACK_MAX = 10_000;

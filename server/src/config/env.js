@@ -22,11 +22,14 @@ export const env = {
   mongoUriSet: Boolean(process.env.MONGODB_URI),
   // Demo tokens ("demo:<email>") are accepted only when explicitly enabled. Never in production.
   demoMode: bool(process.env.DEMO_MODE, false),
-  // Verified sign-in with no account -> PENDING parent account an admin must approve.
+  // Verified sign-in with no account -> a new general ("member") account, tied to no organization.
+  // false: nobody can create a general account (only the first-user bootstrap admin is created).
   allowSelfSignup: bool(process.env.ALLOW_SELF_SIGNUP, false),
-  selfSignupRole: (process.env.SELF_SIGNUP_ROLE || 'parent').toLowerCase(),
+  selfSignupRole: (process.env.SELF_SIGNUP_ROLE || 'member').toLowerCase(),
   // Only these (verified) emails may become the first admin of an empty database.
   bootstrapAdminEmails: list(process.env.BOOTSTRAP_ADMIN_EMAILS || process.env.BOOTSTRAP_ADMIN_EMAIL).map((e) => e.toLowerCase()),
+  // Verified emails that get platformRole "owner" at sign-in (general accounts only; never hard-coded).
+  platformOwnerEmails: list(process.env.PLATFORM_OWNER_EMAILS).map((e) => e.toLowerCase()),
   // Staff (teacher/admin) must sign in with Google/Microsoft SSO (district MFA) when true.
   staffSsoRequired: bool(process.env.STAFF_SSO_REQUIRED, false),
   fieldEncryptionKey: process.env.FIELD_ENCRYPTION_KEY || '',

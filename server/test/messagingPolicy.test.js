@@ -79,9 +79,11 @@ describe('canDirectMessage', () => {
     assert.equal(canDirectMessage(t, mk('student', { isActive: false })).allowed, false);
   });
 
-  test('sameOrg treats a missing school as the single default org', () => {
-    assert.equal(sameOrg({ school: SCHOOL_A }, { school: undefined }), true);
-    assert.equal(sameOrg({ school: SCHOOL_A }, { school: SCHOOL_B }), false);
+  test('sameOrg is strict: a missing school matches nobody (no single-org fallback)', () => {
+    assert.equal(sameOrg({ role: 'teacher', school: SCHOOL_A }, { role: 'student', school: undefined }), false);
+    assert.equal(sameOrg({ role: 'teacher', school: undefined }, { role: 'student', school: undefined }), false);
+    assert.equal(sameOrg({ role: 'teacher', school: SCHOOL_A }, { role: 'student', school: SCHOOL_B }), false);
+    assert.equal(sameOrg({ role: 'teacher', school: SCHOOL_A }, { role: 'student', school: SCHOOL_A }), true);
   });
 });
 

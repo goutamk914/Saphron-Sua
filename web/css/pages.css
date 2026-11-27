@@ -31,7 +31,7 @@
 /* ---------- family ---------- */
 .child-card { display: flex; align-items: center; gap: 16px; transition: border-color .15s, transform .1s; }
 .child-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-.child-card > div { flex: 1; display: grid; gap: 4px; justify-items: start; }
+.child-card > div:not(.avatar) { flex: 1; display: grid; gap: 4px; justify-items: start; }
 .child-card__name { font-size: 17px; }
 .child-card__go { color: var(--muted); }
 .family-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -133,3 +133,76 @@ a.alert-card:hover { border-color: var(--line-2); border-left-color: var(--accen
 /* Login: demo sign-in (only when the server runs DEMO_MODE) */
 .demo-signin { margin-top: 16px; padding: 12px; border: 1px dashed var(--line-2); border-radius: 12px; display: grid; gap: 8px; }
 .demo-signin .input { flex: 1; min-width: 0; }
+
+/* ---------- parent access codes ---------- */
+.parent-code { display: grid; gap: 8px; margin-top: 8px; padding: 14px; border: 1px solid var(--line-2); border-radius: 14px; }
+.parent-code .input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.pc-list { display: grid; padding: 6px; }
+.pc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.pc-row:hover { background: var(--active-bg); }
+.pc-row__name { font-weight: 700; min-width: 140px; }
+.pc-warning { margin-bottom: 14px; }
+.pc-slips { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.pc-slip { display: grid; gap: 6px; break-inside: avoid; }
+.pc-slip__code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: .08em; }
+
+@media print {
+  body * { visibility: hidden; }
+  .pc-slips, .pc-slips * { visibility: visible; }
+  .pc-slips { position: absolute; inset: 0 auto auto 0; width: 100%; grid-template-columns: repeat(2, 1fr); }
+  .pc-slip { border: 1px dashed #999; box-shadow: none; background: #fff; color: #000; }
+}
+
+/* ---------- account menu: role + platform owner chips ---------- */
+.usermenu__role { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- sign-in notices + age gate ---------- */
+.login__notice { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--card-2); color: var(--text); }
+.age-gate__form { display: grid; gap: 12px; }
+.age-gate__form .input[type="date"] { color-scheme: light dark; }
+
+/* ---------- member dashboard ---------- */
+.stat--link { color: inherit; text-decoration: none; transition: border-color .15s, transform .1s; }
+.stat--link:hover { border-color: var(--accent); transform: translateY(-2px); }
+.join-school .parent-code { margin-top: 10px; }
+
+/* ---------- contacts (general accounts) ---------- */
+.contacts-add { display: grid; gap: 8px; margin-bottom: 20px; max-width: 640px; }
+.contacts-add h3 { font-size: 16px; }
+.contacts-add .input { flex: 1; min-width: 0; }
+.contacts-add__status:empty { display: none; }
+.contacts-lists { display: grid; gap: 20px; }
+.contacts-section__title { font-size: 15px; margin-bottom: 8px; }
+.contact-row .person-row__actions { margin-left: auto; }
+.contacts-report__block { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; }
+
+/* ---------- platform console (owner) ---------- */
+.platform-note { margin: -4px 0 12px; }
+.platform-person { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.platform-person:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.platform-person .person-row__actions { margin-left: auto; }
+.platform-person .chip--outline, .platform-detail__chips .chip--outline { text-transform: capitalize; }
+.platform-more { display: flex; justify-content: center; margin-top: 12px; }
+.platform-more .btn[hidden] { display: none; }
+.platform-detail { display: grid; gap: 16px; align-content: start; }
+.platform-detail__head { display: flex; gap: 14px; align-items: center; }
+.platform-detail__head b { font-size: 17px; }
+.platform-detail__chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.platform-detail__lines { display: grid; gap: 8px; }
+.platform-detail__line { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.platform-detail__line span:last-child { text-align: right; overflow-wrap: anywhere; }
+.platform-orgs { align-items: start; }
+.platform-org { display: grid; gap: 12px; }
+.platform-org__head { display: flex; gap: 12px; align-items: center; }
+.platform-org__title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.platform-org__counts { display: flex; gap: 8px; }
+.platform-org__counts .stat-mini { flex: 1; border: 1px solid var(--line); border-radius: 12px; }
+.platform-org__roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.platform-org__roles .chip { text-transform: capitalize; }
+.platform-report__main { display: grid; gap: 4px; }
+.platform-report__main b, .platform-report__main small { white-space: normal; }
+.platform-report__text { font-size: 14px; overflow-wrap: anywhere; }
+.platform-report__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.platform-report .person-row__actions { margin-left: auto; }
+.platform-report .select--sm { text-transform: capitalize; }

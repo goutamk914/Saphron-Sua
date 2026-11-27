@@ -2,6 +2,12 @@
 // no-op when the socket server has not been initialized (tests, scripts).
 let io = null;
 const onlineCounts = new Map(); // userId -> number of live sockets
+const resetListeners = new Set(); // called with a user id whenever that user's sockets are dropped
+
+/** Register a callback for disconnectUser (e.g. to forget cached conversation membership). */
+export function onUserReset(fn) {
+  resetListeners.add(fn);
+}
 
 export const userRoom = (id) => `user:${String(id)}`;
 
@@ -44,9 +50,10 @@ export const isOnline = (userId) => onlineCount(userId) > 0;
  * re-authenticate, picking up a new role, relationships or deactivation).
  */
 export function disconnectUser(ids) {
-  if (!io || !ids) return;
+  if (!ids) return;
   for (const id of new Set([].concat(ids).filter(Boolean).map((x) => String(x._id ?? x)))) {
-    io.in(userRoom(id)).disconnectSockets(true);
+    resetListeners.forEach((fn) => fn(id));
+    if (io) io.in(userRoom(id)).disconnectSockets(true);
   }
 }
 

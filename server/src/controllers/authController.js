@@ -1,6 +1,15 @@
 import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { env } from '../config/env.js';
 import { cleanDisplayName, cleanPhotoURL } from '../utils/profile.js';
+import { schoolForRequest } from '../services/orgContext.js';
+import { needsAgeCheck } from '../middleware/auth.js';
+import { confirmAge } from '../services/accounts/ageGate.js';
+
+/** The safe user payload plus `needsAgeCheck` (true until a general account confirms it is 13+) and a non-null-safe `platformRole`. */
+function mePayload(user) {
+  const needs = needsAgeCheck(user);
+  return { user: { ...user.toSafeJSON(), platformRole: user.platformRole || null, needsAgeCheck: needs }, needsAgeCheck: needs };
+}
 
 // GET /api/auth/me - returns the current provisioned user profile.
 export const getMe = asyncHandler(async (req, res) => {
@@ -9,7 +18,14 @@ export const getMe = asyncHandler(async (req, res) => {
     { path: 'classroom', select: 'name gradeLevel' },
     { path: 'teachesClassrooms', select: 'name gradeLevel' },
   ]);
-  res.json({ user: req.user.toSafeJSON ? req.user.toSafeJSON() : req.user });
+  res.json(mePayload(req.user));
+});
+
+// POST /api/auth/me/age { birthDate: "YYYY-MM-DD" } - general accounts only. The date is never stored.
+export const postAge = asyncHandler(async (req, res) => {
+  const result = await confirmAge(req, req.body?.birthDate);
+  if (!result.confirmed) return res.json({ confirmed: false, removed: true, message: result.message });
+  return res.json({ confirmed: true, ...mePayload(result.user) });
 });
 
 const PROFILE_FIELDS = { displayName: cleanDisplayName, photoURL: cleanPhotoURL };
@@ -29,7 +45,7 @@ export const updateMe = asyncHandler(async (req, res) => {
     req.user.set(patch);
     await req.user.save();
   }
-  res.json({ user: req.user.toSafeJSON() });
+  res.json(mePayload(req.user));
 });
 
 const DEMO_ACCOUNTS_MAX = 20;
@@ -42,10 +58,9 @@ export const getPublicConfig = (_req, res) => {
   return res.json({ demoMode: true, demoAccounts });
 };
 
-// GET /api/auth/org - the current organization (school), for header/branding.
-export const getOrg = asyncHandler(async (_req, res) => {
-  const School = (await import('../models/School.js')).default;
-  const school = await School.findOne().lean();
+// GET /api/auth/org - the user's own organization (school), for header/branding; null for a general account.
+export const getOrg = asyncHandler(async (req, res) => {
+  const school = await schoolForRequest(req);
   res.json({
     org: school
       ? { id: school._id, name: school.name, type: school.type, timezone: school.timezone, onboardingComplete: Boolean(school.onboardingComplete) }

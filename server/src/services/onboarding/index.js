@@ -65,13 +65,32 @@ export async function importRoster(school, { people, classrooms }, ctx = {}) {
   const errors = [
     ...roomsIn.errors.map((e) => ({ ...e, section: 'classrooms' })),
     ...rooms.errors.map((message) => ({ row: null, section: 'classrooms', message })),
-    ...[...peopleIn.errors, ...guardians.errors, ...placed.errors].map((e) => ({ ...e, section: 'people' })),
+    ...[...peopleIn.errors, ...upserted.errors, ...guardians.errors, ...placed.errors].map((e) => ({ ...e, section: 'people' })),
   ];
   return {
     summary: { created: upserted.created + guardians.created, updated: upserted.updated, classrooms: rooms.created, threads },
     errors,
     rooms: [...rooms.rooms.values()],
   };
+}
+
+export const SECOND_ORG_MESSAGE = 'This deployment already has an organization. Creating a second organization is not supported yet.';
+
+/**
+ * The organization an admin sets up: their own, or none yet. An admin without a school may
+ * only create the first organization (multi-org scoping is not finished; see docs/API_V2.md §12).
+ */
+export async function orgForSetup(admin) {
+  if (admin.school) return School.findById(admin.school).lean();
+  if (await School.exists({})) throw httpError(409, SECOND_ORG_MESSAGE);
+  return null;
+}
+
+/** Attach only the admin running setup to the organization (no other account is swept in). */
+export async function attachSetupAdmin(admin, orgId) {
+  if (admin.school) return;
+  await User.updateOne({ _id: admin._id, school: null }, { $set: { school: orgId } });
+  if (typeof admin.set === 'function') admin.set('school', orgId);
 }
 
 async function upsertOrg(orgInput, existing) {
@@ -95,10 +114,10 @@ function parseChannelOpts(raw) {
 export async function runOnboarding(admin, body, ctx = {}) {
   const policies = body.policies === undefined ? undefined : sanitizePolicies(body.policies);
   const channelOpts = parseChannelOpts(body.channels);
-  const existing = await School.findOne().lean();
+  const existing = await orgForSetup(admin);
   const org = await upsertOrg(body.org, existing);
   if (policies) await School.updateOne({ _id: org._id }, { $set: { policies } });
-  await User.updateMany({ $or: [{ school: { $exists: false } }, { school: null }] }, { $set: { school: org._id } });
+  await attachSetupAdmin(admin, org._id);
   const roster = await importRoster(org, { people: body.people, classrooms: body.classrooms }, ctx);
   const channels = await ensureDefaultChannels(org, admin._id, roster.rooms, channelOpts);
   await School.updateOne({ _id: org._id }, { $set: { onboardingComplete: true } });

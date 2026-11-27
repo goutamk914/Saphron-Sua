@@ -2,6 +2,7 @@ import Classroom from '../../models/Classroom.js';
 import User from '../../models/User.js';
 import { escapeRegExp } from '../../utils/validate.js';
 import { setClassroomTeacher } from '../classroomTeacher.js';
+import { orgScope } from '../tenancy.js';
 
 const DEFAULT_GRADE = 'N/A';
 const TEACHING_ROLES = ['teacher', 'admin'];
@@ -22,15 +23,15 @@ export function collectRoomSpecs(roomRows, peopleRows) {
   return specs;
 }
 
-async function resolveTeacher(email, byEmail) {
+async function resolveTeacher(email, byEmail, schoolId) {
   if (!email) return null;
-  const user = byEmail.get(email) || await User.findOne({ email }).lean();
+  const user = byEmail.get(email) || await User.findOne({ email, ...orgScope(schoolId) }).lean();
   return user && TEACHING_ROLES.includes(user.role) ? user : null;
 }
 
 const findByName = (name, schoolId) => Classroom.findOne({
   name: new RegExp(`^${escapeRegExp(name.trim())}$`, 'i'),
-  ...(schoolId ? { $or: [{ school: schoolId }, { school: null }] } : {}),
+  ...orgScope(schoolId),
 }).lean();
 
 async function upsertRoom(spec, teacher, schoolId) {
@@ -52,7 +53,7 @@ export async function upsertClassrooms(specs, byEmail, schoolId) {
   const errors = [];
   let created = 0;
   for (const [k, spec] of specs) {
-    const teacher = await resolveTeacher(spec.teacherEmail, byEmail);
+    const teacher = await resolveTeacher(spec.teacherEmail, byEmail, schoolId);
     const res = await upsertRoom(spec, teacher, schoolId);
     if (res.error) {
       errors.push(res.error);

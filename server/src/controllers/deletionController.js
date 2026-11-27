@@ -1,22 +1,25 @@
 import DeletionRequest, { DELETION_STATUSES } from '../models/DeletionRequest.js';
-import User from '../models/User.js';
-import { asyncHandler, httpError } from '../utils/asyncHandler.js';
-import { assertId, optionalText, optionalQueryEnum, parseLimit } from '../utils/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { optionalText, optionalQueryEnum, parseLimit } from '../utils/validate.js';
 import { notifyMany } from '../utils/notify.js';
 import { recordAudit, AUDIT_ACTIONS } from '../services/audit/index.js';
 import { adminIdsForSchool } from '../services/safetyService.js';
-import { anonymizeUser } from '../services/accounts/anonymize.js';
-import { assertKeepsAnAdmin } from '../services/accounts/adminGuards.js';
+import { ownerIds } from '../services/platform/owners.js';
+import { isMember, sameSchool, isOrgRole } from '../services/tenancy.js';
+import { listDeletionRows, decideDeletion } from '../services/accounts/deletionRequests.js';
 
 const REASON_MAX = 500;
-const ACTIONS = ['approve', 'deny'];
 
-async function notifyAdmins(user, requestId) {
-  const admins = await adminIdsForSchool(user.school);
-  await notifyMany(admins.filter((id) => id !== String(user._id)), {
+/** A general account's request goes to the platform owners; an org account's to its own org's admins. */
+async function notifyDeciders(user, requestId) {
+  const member = isMember(user);
+  const deciders = member ? await ownerIds() : await adminIdsForSchool(user.school);
+  await notifyMany(deciders.filter((id) => id !== String(user._id)), {
     type: 'account', title: 'Account deletion requested',
-    body: `${user.displayName} asked for their account to be deleted. Review it under People > Deletion requests.`,
-    link: '/users', refModel: 'User', refId: user._id,
+    body: member
+      ? `${user.displayName} (general account) asked for their account to be deleted. Review it in the platform console.`
+      : `${user.displayName} asked for their account to be deleted. Review it under People > Deletion requests.`,
+    link: member ? '/platform/users' : '/users', refModel: 'User', refId: user._id,
   });
   return requestId;
 }
@@ -34,30 +37,25 @@ export const requestDeletion = asyncHandler(async (req, res) => {
     throw err;
   }
   await recordAudit(req, { action: AUDIT_ACTIONS.DELETION_REQUEST, targetType: 'User', targetId: req.user._id });
-  await notifyAdmins(req.user, request._id);
+  await notifyDeciders(req.user, request._id);
   return res.status(202).json({ ok: true });
 });
 
-// GET /api/admin/deletion-requests?status=pending
+// GET /api/admin/deletion-requests?status=pending (the admin's own organization only)
 export const listDeletionRequests = asyncHandler(async (req, res) => {
   const status = optionalQueryEnum(req.query.status, 'status', DELETION_STATUSES);
-  const rows = await DeletionRequest.find(status ? { status } : {}).sort({ createdAt: -1 }).limit(parseLimit(req.query.limit))
-    .populate('user', 'displayName email role isActive').populate('decidedBy', 'displayName').lean();
+  const schoolId = req.user.school || null;
+  const rows = schoolId ? await listDeletionRows({ status, limit: parseLimit(req.query.limit), userMatch: { 'u.school': schoolId } }) : [];
   res.json({ requests: rows });
 });
 
 // POST /api/admin/deletion-requests/:id { action: 'approve'|'deny' }
 export const decideDeletionRequest = asyncHandler(async (req, res) => {
-  const action = req.body?.action;
-  if (!ACTIONS.includes(action)) throw httpError(400, 'action must be approve or deny.');
-  const request = await DeletionRequest.findOne({ _id: assertId(req.params.id, 'request id'), status: 'pending' }).lean();
-  if (!request) throw httpError(404, 'No pending deletion request with that id.');
-  const user = await User.findById(request.user).lean();
-  if (action === 'approve' && user) await assertKeepsAnAdmin(req, user, { delete: true });
-  const status = action === 'approve' ? 'approved' : 'denied';
-  const claimed = await DeletionRequest.updateOne({ _id: request._id, status: 'pending' }, { $set: { status, decidedBy: req.user._id, decidedAt: new Date() } });
-  if (!claimed.modifiedCount) throw httpError(409, 'This request was already decided.');
-  const result = action === 'approve' && user ? await anonymizeUser({ req, reason: 'deletion request' }, user) : {};
-  await recordAudit(req, { action: AUDIT_ACTIONS.DELETION_DECISION, targetType: 'User', targetId: request.user, meta: { action, firebase: result.firebase || 'n/a' } });
+  const status = await decideDeletion(req, {
+    id: req.params.id,
+    action: req.body?.action,
+    mayDecide: (user) => isOrgRole(user.role) && sameSchool(user.school, req.user.school),
+    auditAction: AUDIT_ACTIONS.DELETION_DECISION,
+  });
   res.json({ ok: true, status });
 });

@@ -1,5 +1,5 @@
 // Importing this file ensures every model is registered with Mongoose.
-export { default as User, ROLES } from './User.js';
+export { default as User, ROLES, ORG_ROLES, MEMBER_ROLE } from './User.js';
 export { default as Classroom } from './Classroom.js';
 export { default as School, ORG_TYPES } from './School.js';
 export { default as Conversation, CONVERSATION_TYPES, CHANNEL_KINDS, POSTING_POLICIES } from './Conversation.js';
@@ -14,3 +14,7 @@ export { default as Notification, NOTIFICATION_TYPES } from './Notification.js';
 export { default as AuditLog, AUDIT_RETENTION_DAYS } from './AuditLog.js';
 export { default as DeletionRequest, DELETION_STATUSES } from './DeletionRequest.js';
 export { default as SurveyResponse, SurveyReceipt } from './SurveyResponse.js';
+export { default as ParentCode } from './ParentCode.js';
+export { default as Contact, CONTACT_STATUSES } from './Contact.js';
+export { default as AccountReport, REPORT_STATUSES } from './AccountReport.js';
+export { default as AgeLockout } from './AgeLockout.js';

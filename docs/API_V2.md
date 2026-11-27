@@ -191,3 +191,109 @@ Changed behaviour clients must handle:
 - **`GET /api/auth/config`** → `{ demoMode: false }`, or in demo mode `{ demoMode: true, demoAccounts: [email] }`.
 - **Bootstrap:** on an empty database only `BOOTSTRAP_ADMIN_EMAILS` may become the first admin; others get `403 { error: "This organization hasn't been set up yet." }`.
 - **Roster import / onboarding:** rows with `role: "admin"` are row errors unless the body has `allowAdmins: true`; a second concurrent import gets `409`.
+
+## 11. Parent access codes (automatic approval, 2026-11)
+
+Schools hand each family a one-time code for their child (printed slip, report-card envelope, email from the SIS). A **pending self-signup** that enters a valid code is approved immediately (`role: parent`, `isActive: true`, `pendingApproval: false`) and linked to that child; an **active parent** can use a code to add another child. Anyone without a code stays in the admin approval queue exactly as before.
+
+Codes are 12 characters from `ABCDEFGHJKMNPQRSTVWXYZ23456789` (no 0/O, 1/I/L, U), shown as `ABCD-EFGH-JKMN`, single-use, expire after **14 days**, and are stored only as an HMAC (keyed by `AUDIT_SALT`). Issuing a new code for a student revokes that student's earlier unused code.
+
+| Method | Path | Who | Body | Returns |
+|---|---|---|---|---|
+| GET | `/api/parent-codes/students` | teacher (own classrooms), admin (all) | — | `{ students: [{ _id, displayName, gradeLevel, classroom: { _id, name } \| null, guardianCount, activeCodeExpiresAt: ISO \| null }] }` (never a code) |
+| POST | `/api/parent-codes` | teacher (own students only, else `403`), admin | `{ studentIds: [id] }` (1–200) | `201 { codes: [{ studentId, displayName, classroom, code, expiresAt }] }`. **Plaintext is returned only here, once.** |
+| DELETE | `/api/parent-codes/students/:studentId` | teacher (own), admin | — | `{ ok, revoked }` |
+| POST | `/api/parent-codes/redeem` | parent, **including pending accounts** | `{ code }` (case, spaces and dashes ignored) | `{ ok, activated: bool, child: { _id, displayName } }` |
+
+Redeem errors: `400 { error: "That code did not work…" }` for unknown, malformed, used, revoked or expired codes (one generic message, never which); `409` when already linked to that child (the code is **not** used up); `403` for non-parent roles; `429` after **10 wrong codes per account per hour** or **50 per IP per hour**.
+
+Linking uses the normal guardian rules: the existing guardians (if any), the child's teachers and the admins are notified (in-app + email). A link made by code is **always** held (family view closed for `GUARDIAN_LINK_HOLD_HOURS`), even for a child's first guardian, so a lost or photographed slip never opens a child's chats instantly. If linking fails part-way, the code is released and the account returns to pending. Audit actions: `parent_code.issue`, `parent_code.revoke`, `parent_code.redeem` (with `meta.activated`).
+
+**Why not an AI approver:** an LLM would only see a name and an email. It cannot verify that someone is a child's parent; a display name can carry a prompt injection; and it would send families' personal data to a third party (FERPA and state student-privacy laws). A school-issued code is a real, verifiable proof that the school vouched for this family.
+
+## 12. General accounts, the tenant wall and the platform owner (2026-11)
+
+### 12.1 Tenancy
+
+Every account is in exactly one **tenant**: its organization (`school: <orgId>`, roles `student`, `parent`, `teacher`, `admin`) or **general** (`school: null`, role **`member`**). The rule is enforced in one place, `server/src/services/tenancy.js` (`tenantOf`, `sameTenant`, `tenantUserFilter`, `orgScope`), and there is **no lenient fallback**:
+
+- A user can only reach users in the same tenant. This is checked **first** in `canDirectMessage` (staff included), in group creation and member changes, and again on every group post.
+- An org-role account without a school (legacy data) matches nobody until the migration (§12.7) backfills it.
+- `loadSchoolFor` no longer falls back to the first organization: a member gets `null` (default settings policy).
+- Recipient search, channel lists, channel audiences, admin user lists, admin deletion requests, the "last admin" guard, the admin dashboard counts, analytics (cached per org), safety alert scope and `adminIdsForSchool` (`null` → `[]`) are all strict per organization.
+- Admin break-glass reads (`GET /api/messages/conversations/:id?reason=`) only open conversations filed under the admin's own organization.
+- Audiences, defaults and fan-out use `ORG_ROLES` (`student, parent, teacher, admin`), so `member` never enters an org audience; role validators reject `member`.
+- Onboarding attaches only the admin running it to the organization (no more `updateMany({ school: null })`), and refuses to create a **second** organization (`409`) until Phase E scopes events, documents, surveys, rewards, tickets, notifications, deletion requests and the audit log by school.
+- Roster import refuses an email that belongs to a general account or to another organization, including guardian emails, with one generic row error (*"This email can't be added to your school."*; the real reason is only logged server-side). `POST /api/admin/users` answers `409` with the same text for any existing email.
+- Classroom ids from a client (admin create/update user, events, documents, channel audiences, the legacy broadcast) must belong to the caller's organization (`404`/`400` otherwise); channel audiences and teacher threads never include another organization's users, and system teacher↔student DMs still get the tenant check on every send. New DMs are filed under the sender's organization.
+- Audit rows carry the actor's `school` (null for general accounts and the owner); `GET /api/admin/audit` shows only rows of the admin's own organization (older unstamped rows are matched by the actor's current school).
+- A guardian link that is on hold (§11) does not count for messaging: no DM, group or recipient-search entry between that parent and the child until the hold ends.
+
+### 12.2 General (member) accounts
+
+A new verified sign-in (when `ALLOW_SELF_SIGNUP=true`) creates an **active `member`** with `school: null`, tied to no organization (`SELF_SIGNUP_ROLE` other than `member` only produces a boot warning). Members can use: Home (`/api/dashboard`), Messages (`/api/messages`, their contacts only), Contacts, Notifications and Settings. Every org feature returns `403 { error: "This feature is only available to school accounts." }`: channels, events, documents, surveys, rewards, tickets, family, safety, admin and the parent-code staff routes. `GET /api/auth/org` returns `{ org: null }`. The `role` field is always a non-null string.
+
+`GET /api/dashboard` for a member: `{ role: "member", platformRole: "owner" | null, unreadNotifications, unreadMessages, upcomingEvents: [], contactRequests, contacts }`.
+
+**Joining a school:** `POST /api/parent-codes/redeem { code }` also accepts a member (after the age check). A valid code converts the member into a `parent` of the student's organization (`school` = the student's school), links the child (held, as in §11) and deletes the member's contact rows. Response `{ ok, activated: true, converted: true, child }`. The platform owner account cannot redeem (`403`). The school check is strict: a parent can only redeem codes for students of their own organization, and the student must belong to one.
+
+### 12.3 Age gate (general accounts are 13+)
+
+Until a member has confirmed its age, only `GET /api/auth/me`, `POST /api/auth/me/age` and `POST /api/auth/me/deletion-request` work; everything else (HTTP and sockets) returns `403 { error: "Please confirm your date of birth to continue.", needsAgeCheck: true }`. `GET /api/auth/me` returns `{ user: { ..., role, platformRole: "owner" | null, needsAgeCheck }, needsAgeCheck }` (`needsAgeCheck` is always present; `false` for org accounts).
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/auth/me/age` | `{ birthDate: "YYYY-MM-DD" }` | 13 or older: `{ confirmed: true, user, needsAgeCheck: false }`. Under 13: `{ confirmed: false, removed: true, message }` (the message says to join through their school and does not name the cut-off age). `400` for a malformed, impossible, future or >120-years-ago date, or for an org account. |
+
+Only `ageConfirmedAt` is stored, never the date. Under 13: an account with no messages or conversations is hard-deleted, otherwise anonymized (§10); the Firebase user is removed; an `AgeLockout { emailHash: HMAC(email), expiresAt }` row (TTL index; the email is lowercased and a `+tag` in the local part is removed before hashing) blocks general sign-up for that email for **30 days** (`403 { error: "We could not create a general account for this email…", ageLocked: true }`). Audit: `account.age.confirmed`, `account.age.refused`.
+
+### 12.4 Contacts (`/api/contacts`, members only; org accounts get `403`)
+
+Member ↔ member messaging needs an **accepted contact**, re-checked on every DM send (`403` otherwise). In a members' group **every pair** of members must be accepted contacts, checked on create, on adding members and on every post (a removal or block anywhere pauses the group: `403 { error: "Everyone in a group must be contacts of each other." }`). A block also stops typing, read receipts and presence between the two at once. A member who joins a school by code is removed from their member DMs and groups (messages are kept) and their sockets are reset. There is no member directory: recipient search for a member returns only accepted contacts.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/contacts` | — | `{ contacts: [{ _id, user, since }], incoming: [{ _id, user, requestedAt }], blocked: [{ _id, user, blockedAt }] }`, where `user` = `{ _id, displayName, photoURL }` and `_id` is the contact id |
+| POST | `/api/contacts/requests` | `{ email }` | **Always** `202 { ok: true, message }`, identical whether the email is a member, an org account or unknown, and sent **before** any lookup (the lookup, request, notification and audit run in the background, so timing reveals nothing). `400` only for a malformed email. `429` after **20 per day**. If the other member already asked you, this accepts their request. |
+| POST | `/api/contacts/:id/accept` | — | `{ contact: { _id, user, since } }`; the requester is notified. `409` if not pending. |
+| POST | `/api/contacts/:id/decline` | — | `{ ok: true }` (the requester is not told; their repeat requests are ignored for **7 days**, after which a new request is delivered; the person who declined may send a request at any time) |
+| DELETE | `/api/contacts/:id` | — | `{ ok: true }`: remove a contact, dismiss a request, or unblock (blocker only) |
+| POST | `/api/contacts/:id/block` | — | `{ ok: true }`: ends contact both ways immediately; new requests cannot undo it |
+| POST | `/api/contacts/:id/report` | `{ reason (3–500), block?: boolean }` | `201 { ok: true, reportId }`; goes to the owners' queue (in-app notification). `429` after 10 per day. |
+
+Privacy: the requester never sees an unanswered or declined request (it appears in their contacts only once accepted), a pending row is visible only to its recipient and a block only to the blocker; anything else is `404`. Audit: `contact.request|accept|decline|remove|block|report`.
+
+### 12.5 Safety for general accounts
+
+Member DMs and groups are scanned with the same analyzer and context window as student messages; `low` severity is ignored. An alert is stored with `school: null` (`student` = the member who wrote it) and routed to the **platform owners only**: an in-app `safety` notification linking to `/platform/reports` and a summary-only email (categories and severity, never message text; capped like §4). Org admins never see these alerts, and the owners never receive org alerts.
+
+### 12.6 Platform owner and `/api/platform`
+
+`platformRole: "owner"` is recomputed at every sign-in: set for a **general account** whose **verified** email (Google or email/password sign-in only) is in `PLATFORM_OWNER_EMAILS` (comma separated, never hard-coded), removed otherwise (audit `platform.owner.grant|revoke`). An org account never holds it. Everything below is owner-only (`403` for anyone else), writes an audit row per call (`platform.*`, hidden from org admins' audit log), and returns **profiles only — there are no message endpoints**, and safety items never include message text.
+
+| Method | Path | Query / body | Returns |
+|---|---|---|---|
+| GET | `/api/platform/users` | `q` (name or email, matched literally), `org` (`<orgId>` or `general`), `role`, `status` (`active`, `inactive`, `pending`), `cursor` | `{ users: [profile], nextCursor: id \| null }`, newest first, 50 per page |
+| GET | `/api/platform/users/:id` | — | `{ user: profile }` |
+| POST | `/api/platform/users/:id/deactivate` | `{ reason (3–200) }` | `{ user: profile }`. `409` for yourself or an org's last active admin. |
+| POST | `/api/platform/users/:id/reactivate` | `{ reason (3–200) }` | `{ user: profile }`. `409` for a deleted account. |
+| GET | `/api/platform/orgs` | — | `{ orgs: [{ _id, name, type, onboardingComplete, createdAt, counts: { total, active, byRole } }], general: { total, active, byRole } }` |
+| GET | `/api/platform/reports` | `kind` (`contact`, `safety`), `status` | `{ reports: [...] }`, newest first (≤100 per kind) |
+| PATCH | `/api/platform/reports/:id` | `{ kind, status, note? }` | `{ report }`. Contact statuses `open, reviewed, dismissed, actioned`; safety statuses `open, reviewed, dismissed, escalated`. `404` for an org alert. |
+| GET | `/api/platform/deletion-requests` | `status`, `limit` | `{ requests: [{ _id, status, reason, createdAt, user: { _id, displayName, email, role, isActive }, decidedBy }] }` (general accounts only) |
+| POST | `/api/platform/deletion-requests/:id` | `{ action: "approve" \| "deny" }` | `{ ok, status }` (approve anonymizes) |
+
+`profile` = `{ _id, displayName, email, photoURL, role, platformRole, tenant: orgId | "general" | null, org: { _id, name } | null, isActive, pendingApproval, ageConfirmed, deleted, lastLoginAt, createdAt }`.
+Report items: contact `{ _id, kind: "contact", status, reason, note, reporter, subject, createdAt, reviewedAt }`; safety `{ _id, kind: "safety", status, severity, summary, categories: [{ id, label, severity }], account, createdAt, reviewedAt }` (people = `{ _id, displayName, email, role }`).
+
+General accounts' deletion requests notify the owners (org admins never see them); org accounts' requests notify only their own organization's admins.
+
+### 12.7 Migration `server/scripts/migrate-general-accounts.js`
+
+```
+node scripts/migrate-general-accounts.js --owner <email> --org-admin <email>           # dry run (default)
+node scripts/migrate-general-accounts.js --owner <email> --org-admin <email> --apply   # write
+  [--backup-dir <dir>]   (default ~/saphron-migration-backups)
+```
+
+Uses `MONGODB_URI` (must be set explicitly). Aborts unless there is **exactly one** organization. With `--apply` it first writes a mode-600 EJSON backup of every document it will modify, then: backfills `school` on org rows that still have none (org-role users, conversations without member participants, classrooms, safety alerts about org accounts, parent codes); makes `--org-admin` an active admin of the org (created if missing, bound by verified email at first sign-in; an existing **general account is refused**); converts `--owner` to a general `member` (clears `school`, `bootstrapOwner`, children, guardians, classroom links; removes it from the org's conversations and classrooms and from any chat with someone outside the general tenant, handing classes it taught to the new admin; messages are kept); creates the new indexes (`User {school, role, isActive}`, `Contact`, `AccountReport`, `AgeLockout`). The CLI turns off mongoose `autoCreate`/`autoIndex`, so a dry run creates no collection or index. It prints a JSON summary. It is idempotent: a second run reports `changed: false` and writes nothing. `platformRole` is not written by the migration; it comes from `PLATFORM_OWNER_EMAILS` at the owner's next sign-in (after which the owner confirms their age like any member).

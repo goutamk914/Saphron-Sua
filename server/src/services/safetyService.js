@@ -10,6 +10,7 @@ import { buildSafetyEmail } from './safetyEmail.js';
 import { SENDER_FIELDS } from './messaging/shape.js';
 import { analyzeWithWindow, severityRank } from './safetyAnalysis.js';
 import { planSafetyEmail } from './safetyEmailCap.js';
+import { orgScope } from './tenancy.js';
 
 const CONTEXT_SIZE = 5;
 const LOW = 'low';
@@ -26,9 +27,10 @@ export async function teacherIdsForStudent(student) {
   return uniq(rooms.map((r) => r.teacher));
 }
 
+/** Active admins of exactly this organization; no school means nobody (never every admin). */
 export async function adminIdsForSchool(schoolId) {
-  const scope = schoolId ? { $or: [{ school: schoolId }, { school: null }] } : {};
-  const admins = await User.find({ role: 'admin', isActive: true, ...scope }).select('_id').lean();
+  if (!schoolId) return [];
+  const admins = await User.find({ role: 'admin', isActive: true, ...orgScope(schoolId) }).select('_id').lean();
   return uniq(admins.map((a) => a._id));
 }
 

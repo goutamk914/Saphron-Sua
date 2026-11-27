@@ -13,11 +13,14 @@ let shell = null;
 
 const badgeText = (n) => (n > 99 ? '99+' : String(n));
 
-function brand() {
+// General accounts belong to no organization, so they never fetch or show the org chip.
+const hasOrg = (profile) => profile.role !== 'member';
+
+function brand(profile) {
   const orgName = el('span', { class: 'topbar__org', text: '' });
   let pending = false;
   const refresh = () => {
-    if (orgName.textContent || pending) return;
+    if (!hasOrg(profile) || orgName.textContent || pending) return;
     pending = true;
     api.get('/auth/org')
       .then((d) => { if (d.org?.name) orgName.textContent = d.org.name; })
@@ -72,7 +75,10 @@ function accountMenu(profile) {
       avatar(profile.displayName || '?', 40, profile.photoURL),
       el('div', { class: 'usermenu__who' }, [el('b', { text: profile.displayName || '' }), el('small', { class: 'helper', text: profile.email || '' })]),
     ]),
-    el('div', { class: 'usermenu__role' }, el('span', { class: 'chip chip--gold', text: profile.role })),
+    el('div', { class: 'usermenu__role' }, [
+      el('span', { class: 'chip chip--gold', text: profile.role }),
+      profile.platformRole === 'owner' ? el('span', { class: 'chip chip--grape', text: 'Platform owner' }) : null,
+    ]),
     el('hr', { class: 'divider' }),
     item('settings', 'Settings', () => navigate('/settings')),
     item('bell', 'Notifications', () => navigate('/notifications')),
@@ -96,7 +102,7 @@ function fallbackNav(items) {
 }
 
 async function createWheel(s) {
-  const items = navItemsFor(s.role, getSettings().disabled).map(({ to, label, ic, badgeKey }) => ({ to, label, ic, badge: badgeKey ? getCounts()[badgeKey] || 0 : 0 }));
+  const items = navItemsFor(s.who, getSettings().disabled).map(({ to, label, ic, badgeKey }) => ({ to, label, ic, badge: badgeKey ? getCounts()[badgeKey] || 0 : 0 }));
   try {
     const { createNavWheel } = await import('./navWheel.js');
     if (shell !== s) return;
@@ -114,7 +120,7 @@ async function createWheel(s) {
 function applyBadges(s, counts) {
   s.bellUpdate(counts.notifications || 0);
   if (!s.wheel) return;
-  navItemsFor(s.role, getSettings().disabled).filter((n) => n.badgeKey).forEach((n) => s.wheel.setBadge(n.to, counts[n.badgeKey] || 0));
+  navItemsFor(s.who, getSettings().disabled).filter((n) => n.badgeKey).forEach((n) => s.wheel.setBadge(n.to, counts[n.badgeKey] || 0));
 }
 
 function buildShell(profile) {
@@ -122,7 +128,7 @@ function buildShell(profile) {
   const { bell, update } = bellButton();
   const menu = accountMenu(profile);
   const fallbackSlot = el('div', { class: 'topbar__fallback' });
-  const brandBits = brand();
+  const brandBits = brand(profile);
   const topbar = el('header', { class: 'topbar' }, [
     el('div', { class: 'topbar__left' }, [fallbackSlot, brandBits.node]),
     el('div', { class: 'topbar__right' }, [theme.btn, bell, menu.wrap]),
@@ -130,7 +136,7 @@ function buildShell(profile) {
   const content = el('div', { class: 'content__wrap' });
   const main = el('main', { class: 'content', id: 'main', tabindex: '-1' }, content);
   const root = el('div', { class: 'shell' }, [el('a', { href: '#main', class: 'skip-link', text: 'Skip to content', onclick: (e) => { e.preventDefault(); main.focus(); } }), topbar, main]);
-  const s = { userId: profile._id, role: profile.role, root, content, main, fallbackSlot, wheel: null, current: '/', bellUpdate: update, refreshOrg: brandBits.refresh, offs: [theme.off, menu.off] };
+  const s = { key: shellKey(profile), who: { role: profile.role, platformRole: profile.platformRole || null }, root, content, main, fallbackSlot, wheel: null, current: '/', bellUpdate: update, refreshOrg: brandBits.refresh, offs: [theme.off, menu.off] };
   let disabledKey = getSettings().disabled.join(',');
   s.offs.push(onCounts((c) => applyBadges(s, c)));
   s.offs.push(onSettings((st) => {
@@ -140,10 +146,13 @@ function buildShell(profile) {
   return s;
 }
 
+// Rebuilt when the user changes, or when their role does (a member who joins a school as a parent).
+const shellKey = (profile) => `${profile._id}|${profile.role}|${profile.platformRole || ''}`;
+
 /** Mounts a view's node inside the persistent shell. */
 export function mountInShell(node, { profile, path }) {
   const app = document.getElementById('app');
-  if (!shell || shell.userId !== profile._id) {
+  if (!shell || shell.key !== shellKey(profile)) {
     destroyShell();
     shell = buildShell(profile);
     createWheel(shell);

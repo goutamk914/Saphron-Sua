@@ -1,10 +1,21 @@
-import { el, spinner, empty } from '../ui.js';
+import { el, spinner, empty, toast } from '../ui.js';
 import { api } from '../api.js';
+import { refresh } from '../auth.js';
+import { parentCodeForm } from './parentCodeForm.js';
 
 const stat = (ic, tone, value, label, hint) => el('div', { class: 'card stat' }, [
   el('div', { class: 'stat__ico ' + (tone || ''), icon: [ic, 22] }),
   el('div', {}, [el('b', { text: String(value ?? 0) }), el('span', { text: label }), hint ? el('div', { class: 'helper', style: 'font-size:12px', text: hint }) : null]),
 ]);
+
+const HONORIFIC = /^(mr|mrs|ms|mx|miss|dr|prof)\.?$/i;
+
+/** "Ava Student" -> "Ava"; "Ms. Rivera" / "Prof. Ana Ruiz" -> title + last name (a title alone is not a name). */
+export function greetingName(displayName) {
+  const parts = String(displayName || '').trim().split(/\s+/);
+  const [first = ''] = parts;
+  return HONORIFIC.test(first) && parts.length > 1 ? `${first} ${parts.at(-1)}` : first;
+}
 
 const action = (to, ic, title, sub) => el('a', { href: '#' + to, class: 'action' }, [
   el('div', { class: 'action__ico', icon: [ic, 20] }),
@@ -28,9 +39,56 @@ function eventsCard(events = []) {
   ]);
 }
 
+/** A stat card that links somewhere (e.g. contact requests → Contacts). */
+const statLink = (to, ...args) => {
+  const card = stat(...args);
+  return el('a', { href: '#' + to, class: card.className + ' stat--link' }, [...card.childNodes]);
+};
+
+/** "Joining a school?" card: a member who redeems a parent code becomes that school's parent. */
+function joinSchoolCard() {
+  return el('div', { class: 'card join-school' }, [
+    el('h3', { style: 'font-size:16px;margin-bottom:4px', text: 'Joining a school?' }),
+    parentCodeForm({
+      title: 'Enter your parent code',
+      hint: 'If your child’s school gave you a one-time parent code, enter it to join the school and connect to your child.',
+      // The account is now a parent of that school: reload the profile so the app switches over.
+      onLinked: ({ child }) => {
+        toast(`You're connected to ${child?.displayName || 'your child'}. Your account is now a parent account.`);
+        refresh();
+      },
+    }),
+  ]);
+}
+
+function memberDashboard(d, head) {
+  const stats = [
+    statLink('/contacts', 'userPlus', 'grape', d.contactRequests, 'Contact requests', d.contactRequests ? 'Waiting for your answer' : null),
+    statLink('/messages', 'chat', 'blue', d.unreadMessages, 'Unread messages'),
+    statLink('/notifications', 'bell', 'coral', d.unreadNotifications, 'Notifications'),
+    statLink('/contacts', 'users', '', d.contacts, 'Contacts'),
+  ];
+  const actions = [
+    action('/messages', 'chat', 'Message a contact', 'Chat with people you have added'),
+    action('/contacts', 'userPlus', 'Add a contact', 'Send a request by email'),
+    action('/notifications', 'bell', 'Notifications', "See what's new"),
+    action('/settings', 'settings', 'Settings', 'Notifications, privacy and appearance'),
+  ];
+  if (d.platformRole === 'owner') actions.unshift(action('/platform', 'building', 'Platform console', 'People, organizations and reports'));
+  const actionsCard = el('div', { class: 'card' }, [
+    el('h3', { style: 'font-size:16px;margin-bottom:12px', text: 'Quick actions' }),
+    el('div', { class: 'grid grid--2' }, actions),
+  ]);
+  // The platform owner cannot join a school, so it gets no parent-code card.
+  const lower = d.platformRole === 'owner'
+    ? el('div', { class: 'reveal d2' }, actionsCard)
+    : el('div', { class: 'dash-split reveal d2' }, [actionsCard, joinSchoolCard()]);
+  return [head, el('div', { class: 'grid grid--stats reveal d1', style: 'margin-bottom:16px' }, stats), lower];
+}
+
 export default function dashboardView({ profile }) {
   const root = el('div', {}, spinner('Loading your dashboard'));
-  const first = (profile.displayName || '').split(' ')[0];
+  const first = greetingName(profile.displayName);
 
   api.get('/dashboard').then((d) => {
     const head = el('div', { class: 'page-head reveal' }, [
@@ -40,6 +98,8 @@ export default function dashboardView({ profile }) {
         el('p', { text: role_subtitle(d.role) }),
       ]),
     ]);
+
+    if (d.role === 'member') { root.replaceChildren(...memberDashboard(d, head)); return; }
 
     let stats, actions;
     if (d.role === 'admin') {
@@ -115,5 +175,5 @@ export default function dashboardView({ profile }) {
 }
 
 function role_subtitle(role) {
-  return { admin: 'School-wide overview', teacher: 'Your classroom at a glance', parent: 'Your family at a glance', student: 'You have new things to see!' }[role] || '';
+  return { admin: 'School-wide overview', teacher: 'Your classroom at a glance', parent: 'Your family at a glance', student: 'You have new things to see!', member: 'Your messages and contacts at a glance' }[role] || '';
 }

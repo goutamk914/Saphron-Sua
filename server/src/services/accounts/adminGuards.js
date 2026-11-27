@@ -2,6 +2,7 @@ import User from '../../models/User.js';
 import { httpError } from '../../utils/asyncHandler.js';
 import { notifyMany } from '../../utils/notify.js';
 import { adminIdsForSchool } from '../safetyService.js';
+import { orgScope } from '../tenancy.js';
 
 const idStr = (x) => String(x?._id ?? x);
 
@@ -10,13 +11,13 @@ const removesAdmin = (target, patch) => target.role === 'admin' && target.isActi
   && ((patch.role !== undefined && patch.role !== 'admin') || patch.isActive === false || patch.delete === true);
 
 /**
- * 409 when an admin would remove their own admin access, or the school would be left
- * without an active admin (recovery would need direct database access).
+ * 409 when an admin would remove their own admin access, or the target's organization would
+ * be left without an active admin (recovery would need direct database access). Counted per org.
  */
 export async function assertKeepsAnAdmin(req, target, patch) {
   if (!removesAdmin(target, patch)) return;
   if (idStr(target) === idStr(req.user)) throw httpError(409, 'You cannot remove your own admin access. Ask another admin.');
-  const others = await User.countDocuments({ role: 'admin', isActive: true, _id: { $ne: target._id } });
+  const others = await User.countDocuments({ role: 'admin', isActive: true, ...orgScope(target.school), _id: { $ne: target._id } });
   if (others === 0) throw httpError(409, 'This is the last active admin. Add another admin first.');
 }
 

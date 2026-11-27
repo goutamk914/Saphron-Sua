@@ -6,8 +6,10 @@ import { effectiveSettings } from '../../utils/settings.js';
 import { canDirectMessage } from '../../utils/messagingPolicy.js';
 import { PARTICIPANT_FIELDS } from './shape.js';
 import { studentIdsForTeacher } from '../safetyScope.js';
+import { isMember } from '../tenancy.js';
+import { acceptedContactIds } from '../contacts/index.js';
 
-export const POLICY_USER_FIELDS = 'displayName role school children guardians classroom isActive settings parentControls photoURL gradeLevel';
+export const POLICY_USER_FIELDS = 'displayName role platformRole school children guardianHolds guardians classroom isActive settings parentControls photoURL gradeLevel';
 export const CHAT_TYPES = ['dm', 'group'];
 
 export async function findConversation(id, { populate = true } = {}) {
@@ -31,10 +33,12 @@ export const disabledOf = (user, school) => effectiveSettings(user, school).disa
 
 /**
  * Extra policy context for a sender: under the school's default "own_classrooms" scope a
- * teacher may DM only students in their classrooms. Admins are unrestricted.
- * @returns {Promise<{ teacherStudentIds?: string[] }>}
+ * teacher may DM only students in their classrooms. Admins are unrestricted. A general
+ * (member) account may message only its accepted contacts (read fresh on every call).
+ * @returns {Promise<{ teacherStudentIds?: string[], contactIds?: string[] }>}
  */
 export async function policyContextFor(user, school) {
+  if (isMember(user)) return { contactIds: await acceptedContactIds(user._id) };
   if (user.role !== 'teacher' || (school?.staffStudentScope || 'own_classrooms') !== 'own_classrooms') return {};
   return { teacherStudentIds: await studentIdsForTeacher(user) };
 }

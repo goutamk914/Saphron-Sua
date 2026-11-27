@@ -2,7 +2,7 @@ import {
   auth, firebaseConfigured, makeProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signOut,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, reload,
 } from './firebase.js';
-import { api, setTokenGetter } from './api.js';
+import { api, setTokenGetter, setAgeCheckHandler } from './api.js';
 import { CONFIG } from './config.js';
 import { on as onRealtime, connect as connectRealtime, disconnect as disconnectRealtime } from './realtime.js';
 
@@ -25,6 +25,11 @@ const state = {
   error: null,
   // Signed in, but the school admin has not approved this self-signup yet.
   pending: null,
+  // Signed in to a general account that has not confirmed its date of birth yet: { email, displayName }.
+  // Nothing else (session, socket, settings) starts until it is confirmed.
+  ageCheck: null,
+  // The server refused this email at sign-in (age lockout); the login view offers sign-out.
+  ageLocked: false,
   // The server refused an unverified email; the login view offers "I've verified" / "Resend".
   needsVerification: false,
   // One-off info line for the login view (e.g. "verification email sent").
@@ -46,18 +51,47 @@ async function loadProfile() {
   try {
     state.error = null;
     state.needsVerification = false;
-    const { user } = await api.get('/auth/me');
-    state.pending = user?.pendingApproval ? { email: user.email, displayName: user.displayName } : null;
-    state.profile = state.pending ? null : user;
+    state.ageLocked = false;
+    const data = await api.get('/auth/me');
+    const user = data?.user;
+    const who = user ? { email: user.email, displayName: user.displayName } : null;
+    state.pending = user?.pendingApproval ? who : null;
+    state.ageCheck = !state.pending && (data?.needsAgeCheck === true || user?.needsAgeCheck === true) ? who : null;
+    state.profile = state.pending || state.ageCheck ? null : user;
   } catch (e) {
     state.error = e.message;
     state.needsVerification = String(e.message || '').startsWith(VERIFY_EMAIL_PREFIX);
+    state.ageLocked = e.data?.ageLocked === true;
     state.profile = null;
     state.pending = null;
+    state.ageCheck = null;
   } finally {
     state.loading = false;
     emit();
   }
+}
+
+// Any request refused with 403 needsAgeCheck: re-read the profile so the age gate replaces the page.
+let ageRecheck = null;
+setAgeCheckHandler(() => {
+  if (state.ageCheck || ageRecheck) return;
+  ageRecheck = loadProfile().finally(() => { ageRecheck = null; });
+});
+
+const BIRTH_DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Sends the date of birth (never stored by the server). 13+: the profile loads and the app starts.
+ * Younger: the server removes the account; the result carries { removed: true, message }.
+ * @returns {Promise<{ confirmed: boolean, removed?: boolean, message?: string }>}
+ */
+export async function confirmAge(birthDate) {
+  if (!BIRTH_DATE_RX.test(String(birthDate || ''))) throw new Error('Enter your full date of birth.');
+  const result = await api.post('/auth/me/age', { birthDate });
+  if (!result?.confirmed) return { confirmed: false, removed: result?.removed === true, message: result?.message || '' };
+  state.ageCheck = null;
+  state.profile = result.user;
+  emit();
+  return { confirmed: true };
 }
 
 /** Server-side public config; demo mode is off unless the server says otherwise. */
@@ -157,12 +191,16 @@ export function loginDemo(email) {
   const clean = String(email || '').trim().toLowerCase();
   if (!DEMO_EMAIL_RX.test(clean)) throw new Error('Enter an email address.');
   storage.set(DEMO_KEY, clean);
-  state.demoEmail = clean; state.loading = true; emit(); loadProfile();
+  state.demoEmail = clean; state.loading = true; state.notice = null; emit(); loadProfile();
 }
-/** Clears the auth state and signs out of Firebase. Use signOutEverywhere() (signout.js) from UI. */
-export async function logout() {
+/**
+ * Clears the auth state and signs out of Firebase. Use signOutEverywhere() (signout.js) from UI.
+ * `notice` is an optional line for the sign-in page (e.g. why the account was removed).
+ */
+export async function logout({ notice = null } = {}) {
   storage.remove(DEMO_KEY);
-  state.demoEmail = null; state.profile = null; state.pending = null; state.needsVerification = false; state.notice = null; state.error = null;
+  state.demoEmail = null; state.profile = null; state.pending = null; state.needsVerification = false; state.notice = notice; state.error = null;
+  state.ageCheck = null; state.ageLocked = false;
   if (firebaseConfigured) { try { await signOut(auth); } catch (e) { void e; } }
   emit();
 }

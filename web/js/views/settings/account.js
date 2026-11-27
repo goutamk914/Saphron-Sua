@@ -1,12 +1,28 @@
-// Settings → danger zone: ask the school to delete this account (POST /api/auth/me/deletion-request).
+// Settings → danger zone: ask for this account to be deleted (POST /api/auth/me/deletion-request).
 import { el, modal, toast } from '../../ui.js';
 import { api } from '../../api.js';
 import { navigate } from '../../router.js';
 import { signOutEverywhere } from '../../signout.js';
+import { getState } from '../../auth.js';
 
 const REASON_MAX = 500;
-const DONE_MESSAGE = 'Your request was sent. Your school administrator will process this. You will now be signed out.';
-const NO_ENDPOINT_MESSAGE = 'Account deletion is handled by your school. Contact your school administrator to delete your account.';
+// A general account (role "member") has no school: its requests go to the Saphron Sua team.
+const isMember = () => getState().profile?.role === 'member';
+const COPY = Object.freeze({
+  school: {
+    done: 'Your request was sent. Your school administrator will process this. You will now be signed out.',
+    noEndpoint: 'Account deletion is handled by your school. Contact your school administrator to delete your account.',
+    reviews: 'Your school administrator reviews deletion requests. Once approved, your account and the messages you sent are removed and cannot be recovered.',
+    card: 'Ask your school to permanently delete your Saphron Sua account.',
+  },
+  member: {
+    done: 'Your request was sent. The Saphron Sua team will process it. You will now be signed out.',
+    noEndpoint: 'Account deletion is not available right now. Please try again later.',
+    reviews: 'The Saphron Sua team reviews deletion requests. Once approved, your account and the messages you sent are removed and cannot be recovered.',
+    card: 'Ask the Saphron Sua team to permanently delete your account.',
+  },
+});
+const copy = () => (isMember() ? COPY.member : COPY.school);
 
 async function signOutAndLeave() {
   await signOutEverywhere();
@@ -16,7 +32,7 @@ async function signOutAndLeave() {
 function showDone(m) {
   const ok = el('button', { class: 'btn btn--primary', text: 'Sign out' });
   ok.addEventListener('click', () => m.close());
-  m.box.querySelector('.modal__body').replaceChildren(el('p', { role: 'status', text: DONE_MESSAGE }));
+  m.box.querySelector('.modal__body').replaceChildren(el('p', { role: 'status', text: copy().done }));
   m.box.querySelector('.modal__foot')?.replaceChildren(ok);
   ok.focus();
 }
@@ -30,7 +46,7 @@ function openDeletionModal() {
   const m = modal({
     title: 'Delete my account',
     body: [
-      el('p', { text: 'Your school administrator reviews deletion requests. Once approved, your account and the messages you sent are removed and cannot be recovered.' }),
+      el('p', { text: copy().reviews }),
       reason,
       status,
     ],
@@ -45,7 +61,7 @@ function openDeletionModal() {
       requested = true;
       showDone(m);
     } catch (e) {
-      const text = e.status === 404 ? NO_ENDPOINT_MESSAGE : e.message;
+      const text = e.status === 404 ? copy().noEndpoint : e.message;
       status.replaceChildren(el('div', { class: 'error-box', role: 'alert', text }));
       if (e.status !== 404) toast(e.message, 'err');
       submit.disabled = e.status === 404;
@@ -59,7 +75,7 @@ export function dangerZoneCard() {
   btn.addEventListener('click', openDeletionModal);
   return el('section', { class: 'card settings-card danger-zone' }, [
     el('h3', { text: 'Danger zone' }),
-    el('p', { class: 'helper', text: 'Ask your school to permanently delete your Saphron Sua account.' }),
+    el('p', { class: 'helper', text: copy().card }),
     el('div', {}, btn),
   ]);
 }

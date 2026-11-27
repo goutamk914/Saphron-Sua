@@ -5,13 +5,16 @@ import Event from '../models/Event.js';
 import Survey from '../models/Survey.js';
 import SafetyAlert from '../models/SafetyAlert.js';
 import { surveyResponseCounts } from '../services/surveys/responses.js';
+import { orgScope } from '../services/tenancy.js';
 
-// School-wide aggregates are full scans; cache them for a minute (admin dashboards refresh often).
+// School-wide aggregates are full scans; cache them for a minute per organization (admin dashboards refresh often).
+// User and safety counts are scoped to the admin's organization. Tickets, events and surveys have no
+// school field yet (single-org deployment; see docs/API_V2.md §12 "Phase E").
 const CACHE_MS = 60_000;
 const TOP_N = 5;
-let cached = null;
+const cache = new Map(); // schoolId -> { data, expires }
 
-export const clearAnalyticsCache = () => { cached = null; };
+export const clearAnalyticsCache = () => { cache.clear(); };
 
 async function topSurveys() {
   const surveys = await Survey.find().select('title status responses').sort({ createdAt: -1 }).limit(100).lean();
@@ -20,9 +23,9 @@ async function topSurveys() {
     .sort((a, b) => b.responses - a.responses).slice(0, TOP_N);
 }
 
-async function computeAnalytics() {
+async function computeAnalytics(schoolId) {
   const [usersByRole, ticketsByStatus, ticketAgg, eventParticipation, surveyStats, flaggedMessages] = await Promise.all([
-    User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
+    User.aggregate([{ $match: orgScope(schoolId) }, { $group: { _id: '$role', count: { $sum: 1 } } }]),
     Ticket.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     Ticket.aggregate([
       { $match: { status: 'resolved', resolvedAt: { $ne: null } } },
@@ -35,7 +38,7 @@ async function computeAnalytics() {
       { $limit: TOP_N },
     ]),
     topSurveys(),
-    SafetyAlert.countDocuments({ status: 'open' }),
+    SafetyAlert.countDocuments({ status: 'open', ...orgScope(schoolId) }),
   ]);
   return {
     usersByRole: Object.fromEntries(usersByRole.map((r) => [r._id, r.count])),
@@ -48,8 +51,12 @@ async function computeAnalytics() {
   };
 }
 
-// GET /api/admin/analytics - school-wide metrics for the dashboard (cached 60s).
-export const getAnalytics = asyncHandler(async (_req, res) => {
-  if (!cached || cached.expires <= Date.now()) cached = { data: await computeAnalytics(), expires: Date.now() + CACHE_MS };
-  res.json(cached.data);
+// GET /api/admin/analytics - school-wide metrics for the dashboard (cached 60s per organization).
+export const getAnalytics = asyncHandler(async (req, res) => {
+  const key = String(req.user.school || 'none');
+  const hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) return res.json(hit.data);
+  const entry = { data: await computeAnalytics(req.user.school || null), expires: Date.now() + CACHE_MS };
+  cache.set(key, entry);
+  return res.json(entry.data);
 });

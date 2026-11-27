@@ -15,6 +15,9 @@ import surveys from './surveys.js';
 import rewards from './rewards.js';
 import notifications from './notifications.js';
 import admin from './admin.js';
+import parentCodes from './parentCodes.js';
+import contacts from './contacts.js';
+import platform from './platform.js';
 
 // Authenticate first, then refuse pages/features disabled by school policy or a parent.
 const gated = (feature) => [...requireAuth, featureGate(feature)];
@@ -34,4 +37,7 @@ router.use('/surveys', gated('surveys'), surveys);
 router.use('/rewards', gated('rewards'), rewards);
 router.use('/notifications', notifications);
 router.use('/admin', admin);
+router.use('/parent-codes', parentCodes);
+router.use('/contacts', contacts);
+router.use('/platform', platform);
 export default router;

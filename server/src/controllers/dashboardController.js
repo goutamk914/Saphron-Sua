@@ -11,6 +11,8 @@ import User from '../models/User.js';
 import { effectiveForRequest } from '../services/orgContext.js';
 import { eventVisibilityFilter } from './eventController.js';
 import { withSafePhoto } from '../utils/profile.js';
+import Contact from '../models/Contact.js';
+import { isMember, orgScope } from '../services/tenancy.js';
 
 const EVENT_FIELDS = 'title startsAt endsAt location category allDay classroom';
 const UPCOMING_MAX = 5;
@@ -31,10 +33,24 @@ async function upcomingEventsFor(me, disabled, now) {
   return Event.find({ $and: [visible, { startsAt: { $gte: now } }] }).select(EVENT_FIELDS).sort({ startsAt: 1 }).limit(UPCOMING_MAX).lean();
 }
 
+/** General (member) account: contact requests waiting, unread messages and notifications. No org content. */
+async function memberDashboard(me) {
+  const [unreadNotifications, unreadMessages, contactRequests, contacts] = await Promise.all([
+    Notification.countDocuments({ recipient: me._id, read: false }),
+    unreadTotal(me),
+    Contact.countDocuments({ recipient: me._id, status: 'pending' }),
+    Contact.countDocuments({ status: 'accepted', $or: [{ requester: me._id }, { recipient: me._id }] }),
+  ]);
+  return {
+    role: me.role, platformRole: me.platformRole || null, unreadNotifications, unreadMessages, upcomingEvents: [], contactRequests, contacts,
+  };
+}
+
 // GET /api/dashboard - role-tailored summary payload.
 export const getDashboard = asyncHandler(async (req, res) => {
   const me = req.user;
   const now = new Date();
+  if (isMember(me)) return res.json(await memberDashboard(me));
 
   const { disabled } = await effectiveForRequest(req);
   const rewardsOff = disabled.includes('rewards');
@@ -57,8 +73,8 @@ export const getDashboard = asyncHandler(async (req, res) => {
       Ticket.countDocuments({ status: 'open' }),
       Ticket.countDocuments({ status: 'in_progress' }),
       Ticket.countDocuments({ status: 'resolved', resolvedAt: { $gte: new Date(now - 24 * 3600e3) } }),
-      User.countDocuments({ isActive: true }),
-      SafetyAlert.countDocuments({ status: 'open' }),
+      User.countDocuments({ isActive: true, ...orgScope(me.school) }),
+      alertScopeFilter(me).then((scope) => SafetyAlert.countDocuments({ $and: [scope, { status: 'open' }] })),
       Survey.countDocuments({ status: 'open' }),
     ]);
     return res.json({
@@ -90,7 +106,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
     return res.json({ ...base, myOpenTickets: openTickets, children, childRewardCount: childRewards });
   }
 
-  // student
+  if (me.role !== 'student') return res.json(base); // unknown role: shared counts only, never another role's data
   if (rewardsOff) return res.json({ ...base, recentBadges: [], totalPoints: 0 });
   const myRewards = await Reward.find({ student: me._id }).populate('badge').sort({ awardedAt: -1 }).limit(6).lean();
   const points = myRewards.reduce((s, r) => s + (r.points || 0), 0);

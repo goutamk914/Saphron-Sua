@@ -5,15 +5,19 @@ const BIG = 1_000_000;
 export const NO_LIMITS = Object.freeze({
   ip: BIG, user: BIG, authFailures: BIG, sensitive: BIG, uploads: BIG, imports: BIG, cspReports: BIG,
   sendMessage: BIG, sendMessageDaily: BIG, startConversation: BIG, recipientSearch: BIG, pushSubscribe: BIG, handshakes: BIG,
+  parentCodeFailures: BIG, parentCodeFailuresIp: BIG, contactRequests: BIG, contactReports: BIG,
 });
 import { MongoMemoryServer } from 'mongodb-memory-server';
+
+// mongod can take well over the 10s default to start on a busy machine (many test files boot in parallel).
+const MONGOD_LAUNCH_TIMEOUT_MS = 60_000;
 
 /**
  * Boot the real Express app (and optionally Socket.IO) against an in-memory MongoDB.
  * Returns { base, call, as, mails, drain, models, close }.
  */
 export async function bootApp({ sockets = false, limits = NO_LIMITS } = {}) {
-  const mongod = await MongoMemoryServer.create();
+  const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: MONGOD_LAUNCH_TIMEOUT_MS } });
   const { connectDB, disconnectDB } = await import('../../src/config/db.js');
   await connectDB(mongod.getUri());
   const { createApp } = await import('../../src/app.js');

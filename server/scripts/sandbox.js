@@ -6,6 +6,12 @@ import crypto from 'node:crypto';
 
 const PORT = 5050;
 const DOMAIN = 'sandbox.test';
+// Signs in as a brand-new self-signup (a general account) so the parent-code flow can be tried end to end.
+const SIGNUP_DEMO = `newparent@${DOMAIN}`;
+// General (member) accounts, created at first demo sign-in (they start at the age gate).
+// The owner is a general account listed in PLATFORM_OWNER_EMAILS, so it gets the Platform console.
+const OWNER_DEMO = `owner@${DOMAIN}`;
+const MEMBER_DEMOS = Object.freeze([`member1@${DOMAIN}`, `member2@${DOMAIN}`, OWNER_DEMO]);
 export const SANDBOX_ACCOUNTS = Object.freeze([
   { email: `admin@${DOMAIN}`, name: 'Sam Admin', role: 'admin' },
   { email: `teacher@${DOMAIN}`, name: 'Ms. Rivera', role: 'teacher', classroom: 'Room 1' },
@@ -22,9 +28,10 @@ if (process.env.NODE_ENV === 'production') {
 function sandboxEnv(uri) {
   return {
     SAPHRON_SKIP_DOTENV: '1', NODE_ENV: 'development', PORT: String(PORT), MONGODB_URI: uri,
-    DEMO_MODE: 'true', ALLOW_SELF_SIGNUP: 'false', FIELD_ENCRYPTION_KEY: crypto.randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEYS: '',
+    DEMO_MODE: 'true', ALLOW_SELF_SIGNUP: 'true', FIELD_ENCRYPTION_KEY: crypto.randomBytes(32).toString('hex'), FIELD_ENCRYPTION_KEYS: '',
     AUDIT_SALT: crypto.randomBytes(16).toString('hex'), CLIENT_ORIGIN: `http://localhost:${PORT}`, APP_URL: `http://localhost:${PORT}`,
-    BOOTSTRAP_ADMIN_EMAILS: `admin@${DOMAIN}`, DEMO_ACCOUNTS: SANDBOX_ACCOUNTS.map((a) => a.email).join(','),
+    BOOTSTRAP_ADMIN_EMAILS: `admin@${DOMAIN}`, DEMO_ACCOUNTS: [...SANDBOX_ACCOUNTS.map((a) => a.email), SIGNUP_DEMO, ...MEMBER_DEMOS].join(','),
+    PLATFORM_OWNER_EMAILS: OWNER_DEMO,
     FIREBASE_SA_PATH: '/nonexistent/sandbox-no-firebase.json', FIREBASE_PROJECT_ID: '', FIREBASE_CLIENT_EMAIL: '', FIREBASE_PRIVATE_KEY: '',
     SMTP_HOST: '', RESEND_API_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', STAFF_SSO_REQUIRED: 'false',
   };
@@ -56,6 +63,8 @@ function printHelp() {
 Sign in with a demo account (DEMO_MODE): on the sign-in page pick an account, or call the API with
   Authorization: Bearer demo:<email>
 Accounts: ${SANDBOX_ACCOUNTS.map((a) => `${a.email} (${a.role})`).join(', ')}
+New self-signup (general account; age check, then a parent code can join the school): ${SIGNUP_DEMO}
+General accounts (age check on first sign-in): ${MEMBER_DEMOS.join(', ')} (${OWNER_DEMO} is the platform owner)
 Stop with Ctrl+C.\n`);
 }
 

@@ -5,7 +5,8 @@ import { mountInShell, destroyShell, setShellCurrent } from './shell.js';
 import { ensureSession, sessionReady, needsSetup, endSession } from './session.js';
 import { isDisabled } from './settingsStore.js';
 import { listenForWorkerNavigation } from './push.js';
-import { el, spinner, empty, errorBox, runUnmount, getUpdater } from './ui.js';
+import { el, spinner, empty, errorBox, runUnmount, getUpdater, toast } from './ui.js';
+import { ORG_ROLES } from './nav.js';
 
 import loginView from './views/login.js';
 import dashboardView from './views/dashboard.js';
@@ -20,32 +21,42 @@ import surveysView from './views/surveys.js';
 import rewardsView from './views/rewards.js';
 import notificationsView from './views/notifications.js';
 import usersView from './views/users.js';
+import parentCodesView from './views/parentCodes.js';
 import settingsView from './views/settings/index.js';
 import setupView from './views/setup/index.js';
+import contactsView from './views/contacts.js';
+import platformView from './views/platform/index.js';
 
 const STAFF = ['teacher', 'admin'];
 const STAFF_AND_PARENTS = ['admin', 'parent', 'teacher'];
+// Organization pages: a general account (role "member") is sent home from all of them.
+const ORG = ORG_ROLES;
+const ORG_ONLY_MESSAGE = 'That page is only available to school accounts.';
 
 route('/login', loginView, { public: true });
 route('/', dashboardView);
 route('/messages', messagesView, { feature: 'messages' });
 route('/messages/:id', messagesView, { feature: 'messages' });
-route('/announcements', announcementsView, { feature: 'announcements' });
-route('/announcements/:id', announcementsView, { feature: 'announcements' });
+route('/announcements', announcementsView, { roles: ORG, feature: 'announcements' });
+route('/announcements/:id', announcementsView, { roles: ORG, feature: 'announcements' });
 route('/family', familyView, { roles: ['parent'] });
 route('/family/:childId', familyView, { roles: ['parent'] });
 route('/safety', safetyView, { roles: STAFF });
 route('/safety/:id', safetyView, { roles: STAFF });
 redirect('/moderation', '/safety');
 route('/tickets', ticketsView, { roles: STAFF_AND_PARENTS, feature: 'tickets' });
-route('/events', eventsView, { feature: 'events' });
+route('/events', eventsView, { roles: ORG, feature: 'events' });
 route('/documents', documentsView, { roles: STAFF_AND_PARENTS, feature: 'documents' });
 route('/surveys', surveysView, { roles: STAFF_AND_PARENTS, feature: 'surveys' });
-route('/rewards', rewardsView, { feature: 'rewards' });
+route('/rewards', rewardsView, { roles: ORG, feature: 'rewards' });
 route('/notifications', notificationsView);
 route('/users', usersView, { roles: ['admin'] });
+route('/parent-codes', parentCodesView, { roles: STAFF });
 route('/settings', settingsView);
 route('/setup', setupView, { roles: ['admin'] });
+route('/contacts', contactsView, { roles: ['member'] });
+route('/platform', platformView, { owner: true });
+route('/platform/:tab', platformView, { owner: true });
 route('/404', () => empty('Page not found', 'That page does not exist.'), { public: true });
 
 const app = document.getElementById('app');
@@ -70,7 +81,12 @@ function guard(found, path, profile) {
   if (path === '/login') { navigate('/'); return true; }
   if (!sessionReady(profile)) { startSessionThenResolve(profile); return true; }
   if (needsSetup() && path !== '/setup') { navigate('/setup'); return true; }
-  if (found.opts?.roles && !found.opts.roles.includes(profile.role)) { navigate('/'); return true; }
+  if (found.opts?.owner && profile.platformRole !== 'owner') { navigate('/'); return true; }
+  if (found.opts?.roles && !found.opts.roles.includes(profile.role)) {
+    if (profile.role === 'member' && found.opts.roles.some((r) => ORG.includes(r))) toast(ORG_ONLY_MESSAGE);
+    navigate('/');
+    return true;
+  }
   return false;
 }
 
@@ -103,7 +119,7 @@ setNavigateHandler((found, path) => {
 // Re-resolve whenever auth state changes (login/logout/profile load).
 let lastKey = '';
 subscribe((st) => {
-  const key = `${st.loading}|${st.profile?._id || ''}|${st.error || ''}`;
+  const key = `${st.loading}|${st.profile?._id || ''}|${st.profile?.role || ''}|${st.profile?.platformRole || ''}|${st.ageCheck ? 'age' : ''}|${st.pending ? 'pending' : ''}|${st.error || ''}`;
   if (key !== lastKey) { lastKey = key; resolve(); }
 });
 

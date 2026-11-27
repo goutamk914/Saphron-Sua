@@ -1,6 +1,6 @@
 import { httpError } from '../../utils/asyncHandler.js';
 import { requireText, optionalText } from '../../utils/validate.js';
-import { ROLES } from '../../models/User.js';
+import { ORG_ROLES } from '../../models/User.js';
 
 export const EVENT_LIMITS = Object.freeze({ TITLE: 200, DESCRIPTION: 2000, LOCATION: 200, GUESTS_MAX: 20, REMINDER_MAX: 43_200 });
 
@@ -17,7 +17,7 @@ export function parseDate(v, name, { required = false } = {}) {
 
 export function parseRoleList(v, name) {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || v.some((r) => !ROLES.includes(r))) throw httpError(400, `${name} must be a subset of ${ROLES.join(', ')}.`);
+  if (!Array.isArray(v) || v.some((r) => !ORG_ROLES.includes(r))) throw httpError(400, `${name} must be a subset of ${ORG_ROLES.join(', ')}.`);
   return [...new Set(v)];
 }
 

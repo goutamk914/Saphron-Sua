@@ -5,6 +5,9 @@ import { asyncHandler, httpError } from '../utils/asyncHandler.js';
 import { provisionUser, canProvision } from '../services/accounts/provision.js';
 import { createCachedVerifier } from '../services/auth/tokenCache.js';
 import { userLimiter } from '../http/rateLimits.js';
+import { syncPlatformRole } from '../services/platform/owners.js';
+import { AGE_MESSAGES } from '../services/accounts/ageGate.js';
+import { isMember } from '../services/tenancy.js';
 
 const LOGIN_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -98,12 +101,16 @@ async function provisionFor(identity) {
   return provisionUser(identity);
 }
 
-function assertUsable(user, allowPending) {
+/** A general account must confirm it is 13+ before it can use anything but the age gate. */
+export const needsAgeCheck = (user) => isMember(user) && !user.ageConfirmedAt;
+
+function assertUsable(user, { allowPending, allowAgeCheck }) {
   if (user.pendingApproval) {
     if (allowPending) return;
     throw httpError(403, AUTH_MESSAGES.PENDING, { pending: true });
   }
   if (user.isActive === false) throw httpError(403, AUTH_MESSAGES.DEACTIVATED);
+  if (needsAgeCheck(user) && !allowAgeCheck) throw httpError(403, AGE_MESSAGES.NEEDS_CHECK, { needsAgeCheck: true });
 }
 
 /** Bind a verified uid to an unbound account; the conditional update loses safely to a concurrent bind. */
@@ -125,17 +132,20 @@ async function touchLogin(user, identity) {
 /**
  * Load the application User for a verified identity.
  * opts.provision (default true) allows first-user/self-signup provisioning.
- * opts.allowPending (default false) lets a pending account through (GET /api/auth/me only).
- * Throws HttpError(403) when no account exists, it is pending, or it is deactivated.
+ * opts.allowPending (default false) lets a pending account through.
+ * opts.allowAgeCheck (default false) lets a member that has not confirmed its age through
+ * (GET /auth/me, POST /auth/me/age and the deletion request only).
+ * Throws HttpError(403) when no account exists, it is pending or deactivated, or it still needs the age check.
  */
-export async function resolveUser(identity, { provision = true, allowPending = false } = {}) {
+export async function resolveUser(identity, { provision = true, allowPending = false, allowAgeCheck = false } = {}) {
   const found = await findUserFor(identity);
   const user = found || (provision ? await provisionFor(identity) : null);
   if (!user) throw httpError(403, (await User.estimatedDocumentCount()) === 0 ? AUTH_MESSAGES.NOT_SET_UP : AUTH_MESSAGES.NO_ACCOUNT);
-  assertUsable(user, allowPending);
+  assertUsable(user, { allowPending: allowPending || allowAgeCheck, allowAgeCheck });
   const sso = staffSignInProblem(user, identity);
   if (sso) throw httpError(403, sso);
   await touchLogin(user, identity);
+  await syncPlatformRole(user, identity);
   return user;
 }
 
@@ -157,7 +167,15 @@ export const loadUserAllowingPending = asyncHandler(async (req, _res, next) => {
   next();
 });
 
+/** Like loadUserAllowingPending, and a general account that has not confirmed its age also gets through. */
+export const loadUserAllowingAgeCheck = asyncHandler(async (req, _res, next) => {
+  if (!req.user) req.user = await resolveUser(req.authIdentity, { allowPending: true, allowAgeCheck: true });
+  next();
+});
+
 // Convenience: authenticate + per-user rate limit + loadUser (idempotent if applied twice).
 export const requireAuth = [authenticate, userLimiter, loadUser];
-// Same, but a pending self-signup gets through (GET /auth/me, deletion request).
+// Same, but a pending self-signup gets through (parent-code redeem).
 export const requireAuthAllowingPending = [authenticate, userLimiter, loadUserAllowingPending];
+// Same, and a member before its age check gets through (GET /auth/me, POST /auth/me/age, deletion request).
+export const requireAuthAllowingAgeCheck = [authenticate, userLimiter, loadUserAllowingAgeCheck];

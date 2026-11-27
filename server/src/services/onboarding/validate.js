@@ -1,4 +1,4 @@
-import { ROLES } from '../../models/User.js';
+import { ORG_ROLES } from '../../models/User.js';
 import { ORG_TYPES, STAFF_STUDENT_SCOPES } from '../../models/School.js';
 import { httpError } from '../../utils/asyncHandler.js';
 import { LIMITS, isEmail, normalizeEmail } from '../../utils/validate.js';
@@ -56,7 +56,7 @@ export function validatePerson(row, { allowAdmins = false } = {}) {
   const role = str(row.role).toLowerCase();
   const name = str(row.name ?? row.displayName);
   if (!isEmail(email)) return { error: 'A valid email is required.' };
-  if (!ROLES.includes(role)) return { error: `role must be one of ${ROLES.join(', ')}.` };
+  if (!ORG_ROLES.includes(role)) return { error: `role must be one of ${ORG_ROLES.join(', ')}.` };
   if (role === 'admin' && !allowAdmins) return { error: 'Admin accounts cannot be created by an import (pass allowAdmins: true to allow).' };
   if (name.length > LIMITS.DISPLAY_NAME_MAX) return { error: `name must be at most ${LIMITS.DISPLAY_NAME_MAX} characters.` };
   const grade = str(row.grade ?? row.gradeLevel);

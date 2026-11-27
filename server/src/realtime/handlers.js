@@ -3,7 +3,8 @@ import { isValidId } from '../utils/validate.js';
 import { effectiveSettings } from '../utils/settings.js';
 import { loadSchoolFor } from '../services/orgContext.js';
 import { markConversationRead } from '../services/messaging/read.js';
-import { emitToUsers } from './bus.js';
+import { emitToUsers, onUserReset } from './bus.js';
+import { hasBlockWithAny } from '../services/contacts/index.js';
 import { queryPresence } from './presence.js';
 import { parseConversationPayload, parseTypingPayload, parsePresencePayload } from './guard.js';
 
@@ -12,14 +13,25 @@ const SETTINGS_TTL_MS = 60_000;
 const CACHE_MAX = 5000;
 const membershipCache = new Map(); // `${userId}:${convId}` -> { convo, expires }
 
-/** Cached lookup of a dm/group conversation the user participates in (or null). */
+/** Drop cached memberships of a user whose sockets were reset (tenant change, block, deactivation). */
+function forgetUser(userId) {
+  const prefix = `${userId}:`;
+  for (const key of membershipCache.keys()) if (key.startsWith(prefix)) membershipCache.delete(key);
+}
+onUserReset(forgetUser);
+
+/**
+ * Cached lookup of a dm/group conversation the user participates in (or null). A conversation
+ * with someone the user has a block with counts as none (no typing, read receipts or presence).
+ */
 export async function memberConversation(userId, conversationId) {
   if (!isValidId(conversationId)) return null;
   const key = `${userId}:${conversationId}`;
   const hit = membershipCache.get(key);
   if (hit && hit.expires > Date.now()) return hit.convo;
-  const convo = await Conversation.findOne({ _id: conversationId, participants: userId, type: { $in: ['dm', 'group'] } })
+  const found = await Conversation.findOne({ _id: conversationId, participants: userId, type: { $in: ['dm', 'group'] } })
     .select('participants type').lean();
+  const convo = found && await hasBlockWithAny(userId, found.participants) ? null : found;
   if (membershipCache.size >= CACHE_MAX) membershipCache.clear();
   membershipCache.set(key, { convo, expires: Date.now() + MEMBERSHIP_TTL_MS });
   return convo;

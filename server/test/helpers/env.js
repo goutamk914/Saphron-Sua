@@ -31,6 +31,7 @@ Object.assign(process.env, {
   FIREBASE_AUTH_DOMAIN: 'saphron-sua.firebaseapp.com',
   BOOTSTRAP_ADMIN_EMAILS: 'admin@test.org,first@test.org,second@test.org,third@test.org,owner@test.org',
   BOOTSTRAP_ADMIN_EMAIL: '',
+  PLATFORM_OWNER_EMAILS: 'owner@platform.test',
   STAFF_SSO_REQUIRED: 'false',
   RESEND_API_KEY: '',
   SAFETY_EMAIL_DETAIL: 'full',

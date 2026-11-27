@@ -8,6 +8,7 @@ import { notifyMany } from '../../utils/notify.js';
 import { disconnectUser } from '../../realtime/bus.js';
 import { recordAudit, AUDIT_ACTIONS } from '../audit/index.js';
 import { adminIdsForSchool, teacherIdsForStudent } from '../safetyService.js';
+import { orgScope } from '../tenancy.js';
 
 // Guardian <-> student links are always written on BOTH sides. Adding a guardian to a
 // child who already has one notifies the existing guardians, the homeroom teacher(s)
@@ -51,7 +52,8 @@ async function announceLink(student, parent, existingGuardians, actor) {
 export async function addGuardianLinks(ctx, studentId, parentIds) {
   const student = await User.findById(studentId).select('displayName school classroom guardians role').lean();
   if (!student || student.role !== 'student') throw httpError(404, 'Student not found.');
-  const parents = await User.find({ _id: { $in: parentIds }, role: 'parent' }).select('displayName children').lean();
+  // Parent and child must be in the same organization (never a link across tenants).
+  const parents = await User.find({ _id: { $in: parentIds }, role: 'parent', ...orgScope(student.school) }).select('displayName children').lean();
   const existing = (student.guardians || []).map(idStr);
   const fresh = parents.filter((p) => !existing.includes(idStr(p)) || !(p.children || []).map(idStr).includes(idStr(student)));
   for (const parent of fresh) await linkOne(ctx, student, parent, existing);
@@ -61,7 +63,10 @@ export async function addGuardianLinks(ctx, studentId, parentIds) {
 
 async function linkOne(ctx, student, parent, existing) {
   const others = existing.filter((id) => id !== idStr(parent));
-  const hold = others.length ? { $push: { guardianHolds: { child: student._id, until: holdUntil() } } } : {};
+  // A self-service link by parent code is always held, even for a first guardian: the code
+  // could have been lost or photographed, so staff get the notice before chats open up.
+  const held = others.length > 0 || ctx.source === 'code';
+  const hold = held ? { $push: { guardianHolds: { child: student._id, until: holdUntil() } } } : {};
   await Promise.all([
     User.updateOne({ _id: student._id }, { $addToSet: { guardians: parent._id } }),
     User.updateOne({ _id: parent._id }, { $addToSet: { children: student._id }, ...hold }),
@@ -71,7 +76,7 @@ async function linkOne(ctx, student, parent, existing) {
   if (ctx.source === 'import' && !others.length) return;
   await recordAudit(ctx.req, {
     action: AUDIT_ACTIONS.GUARDIAN_LINK, targetType: 'User', targetId: parent._id, studentIds: [student._id],
-    reason: ctx.reason, meta: { source: ctx.source || 'admin', held: Boolean(others.length) },
+    reason: ctx.reason, meta: { source: ctx.source || 'admin', held },
   });
   await announceLink(student, parent, others, ctx.req?.user);
 }

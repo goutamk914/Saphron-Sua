@@ -1,13 +1,15 @@
 import School from '../models/School.js';
 import { effectiveSettings } from '../utils/settings.js';
+import { isMember } from './tenancy.js';
 
-// Single-organization deployments: a user without a school falls back to the org record.
+/**
+ * The user's own organization, or null. There is no fallback: a general (member) account
+ * and an account without a school get null, which means the default settings policy.
+ * (Works with partial user objects: only `school` and `role` are read.)
+ */
 export async function loadSchoolFor(user) {
-  if (user?.school) {
-    const school = await School.findById(user.school).lean();
-    if (school) return school;
-  }
-  return School.findOne().lean();
+  if (!user?.school || isMember(user)) return null;
+  return School.findById(user.school).lean();
 }
 
 /** Memoized per request: req.school and req.effective. */
